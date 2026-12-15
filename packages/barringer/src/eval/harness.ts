@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process"
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs"
 import path from "node:path"
 import { analyzeBlastRadius } from "../engine/analyzer.js"
 import { explainFromResult } from "../engine/explainer.js"
@@ -99,7 +107,10 @@ export async function runOracleEvaluation(
   cpSync(labRepoSourceDir, repoDir, { recursive: true })
 
   execFileSync("git", ["init"], { cwd: repoDir, stdio: "ignore" })
-  execFileSync("git", ["config", "user.email", "oracle@barringer.local"], { cwd: repoDir, stdio: "ignore" })
+  execFileSync("git", ["config", "user.email", "oracle@barringer.local"], {
+    cwd: repoDir,
+    stdio: "ignore",
+  })
   execFileSync("git", ["config", "user.name", "Oracle"], { cwd: repoDir, stdio: "ignore" })
   execFileSync("git", ["add", "."], { cwd: repoDir, stdio: "ignore" })
   execFileSync("git", ["commit", "-m", "baseline"], { cwd: repoDir, stdio: "ignore" })
@@ -149,26 +160,36 @@ export async function runOracleEvaluation(
     detTP += sc.expected.mustTriggerTests.length - missingTests.length
     detFN += missingTests.length
 
-    const falsePositiveTraps = sc.expected.mustNotTriggerTests.filter((t) => triggeredAllTests.has(t))
+    const falsePositiveTraps = sc.expected.mustNotTriggerTests.filter((t) =>
+      triggeredAllTests.has(t),
+    )
     trapChecks += sc.expected.mustNotTriggerTests.length
     trapViolations += falsePositiveTraps.length
 
     const styleUnitLeak = sc.expected.expectStyleOnly ? [...res.impacted.unitTests] : []
 
     const tcSet = new Set(res.impacted.typecheckFiles)
-    const missingTypecheck = (sc.expected.mustTriggerTypecheckFiles ?? []).filter((f) => !tcSet.has(f))
+    const missingTypecheck = (sc.expected.mustTriggerTypecheckFiles ?? []).filter(
+      (f) => !tcSet.has(f),
+    )
     tcTP += (sc.expected.mustTriggerTypecheckFiles?.length ?? 0) - missingTypecheck.length
     tcFN += missingTypecheck.length
 
     const rtSet = new Set(res.impacted.routes)
     const missingRoutes = (sc.expected.mustTriggerRoutes ?? []).filter((r) => !rtSet.has(r))
 
-    const prioritizedE2e = new Set(res.e2e.filter((e) => e.tier !== "low-priority").map((e) => e.specPath))
-    const missingE2e = (sc.expected.expectedE2eMustInclude ?? []).filter((e) => !prioritizedE2e.has(e))
+    const prioritizedE2e = new Set(
+      res.e2e.filter((e) => e.tier !== "low-priority").map((e) => e.specPath),
+    )
+    const missingE2e = (sc.expected.expectedE2eMustInclude ?? []).filter(
+      (e) => !prioritizedE2e.has(e),
+    )
     e2eTP += (sc.expected.expectedE2eMustInclude?.length ?? 0) - missingE2e.length
     e2eFN += missingE2e.length
 
-    const falsePositiveE2e = (sc.expected.expectedE2eMustExclude ?? []).filter((e) => prioritizedE2e.has(e))
+    const falsePositiveE2e = (sc.expected.expectedE2eMustExclude ?? []).filter((e) =>
+      prioritizedE2e.has(e),
+    )
     e2eTrapTotal += sc.expected.expectedE2eMustExclude?.length ?? 0
     e2eTrapFail += falsePositiveE2e.length
 
@@ -239,13 +260,15 @@ export async function runOracleEvaluation(
     deterministicRecall: detTP + detFN > 0 ? +(detTP / (detTP + detFN)).toFixed(4) : 1,
     deterministicTP: detTP,
     deterministicFN: detFN,
-    trapRejectionRate: trapChecks > 0 ? +((trapChecks - trapViolations) / trapChecks).toFixed(4) : 1,
+    trapRejectionRate:
+      trapChecks > 0 ? +((trapChecks - trapViolations) / trapChecks).toFixed(4) : 1,
     trapTotalChecks: trapChecks,
     trapViolations,
     typecheckRecall: tcTP + tcFN > 0 ? +(tcTP / (tcTP + tcFN)).toFixed(4) : 1,
     failOpenAccuracy: +(foCorrect / Math.max(1, scenarios.length)).toFixed(4),
     e2eRecall: e2eTP + e2eFN > 0 ? +(e2eTP / (e2eTP + e2eFN)).toFixed(4) : 1,
-    e2eTrapRejectionRate: e2eTrapTotal > 0 ? +((e2eTrapTotal - e2eTrapFail) / e2eTrapTotal).toFixed(4) : 1,
+    e2eTrapRejectionRate:
+      e2eTrapTotal > 0 ? +((e2eTrapTotal - e2eTrapFail) / e2eTrapTotal).toFixed(4) : 1,
     avgLatencyMs: +avg.toFixed(2),
     p95LatencyMs: +p95.toFixed(2),
     outcomes,

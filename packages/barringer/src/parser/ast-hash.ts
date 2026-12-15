@@ -60,7 +60,10 @@ function isTsOnlyStatement(node: unknown): boolean {
   if (TS_ONLY_NODE_TYPES.has(t)) return true
   if (obj.declare === true) return true
   if (t === "ImportDeclaration" && obj.importKind === "type") return true
-  if ((t === "ExportNamedDeclaration" || t === "ExportAllDeclaration") && obj.exportKind === "type") {
+  if (
+    (t === "ExportNamedDeclaration" || t === "ExportAllDeclaration") &&
+    obj.exportKind === "type"
+  ) {
     return true
   }
   if (t === "TSEnumDeclaration" && obj.const === true) return true

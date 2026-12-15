@@ -44,7 +44,11 @@ export function generateLabRepo(): number {
   )
   emit(
     "package-lock.json",
-    JSON.stringify({ name: "lab-monorepo", lockfileVersion: 3, requires: true, packages: {} }, null, 2) + "\n",
+    JSON.stringify(
+      { name: "lab-monorepo", lockfileVersion: 3, requires: true, packages: {} },
+      null,
+      2,
+    ) + "\n",
   )
   emit(
     "turbo.json",
@@ -71,7 +75,10 @@ export function generateLabRepo(): number {
     `import { defineConfig } from "@playwright/test"\nexport default defineConfig({ testDir: "./apps" })\n`,
   )
   emit(".env", "NODE_ENV=test\nAPI_BASE_URL=http://localhost:3000\n")
-  emit(".github/workflows/ci.yml", "name: CI\non: [pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n")
+  emit(
+    ".github/workflows/ci.yml",
+    "name: CI\non: [pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n",
+  )
   emit("README.md", "# Blast Radius Lab Monorepo\n")
   emit("docs/architecture.md", "# Architecture Notes\n")
 
@@ -523,7 +530,10 @@ describe("side effects", () => {
     ) + "\n",
   )
   emit("packages/theme/src/tokens.css", ":root {\n  --space-1: 4px;\n  --space-2: 8px;\n}\n")
-  emit("packages/theme/src/colour.css", ":root {\n  --brand-primary: #ff5500;\n  --brand-ink: #111111;\n}\n")
+  emit(
+    "packages/theme/src/colour.css",
+    ":root {\n  --brand-primary: #ff5500;\n  --brand-ink: #111111;\n}\n",
+  )
   emit("packages/theme/src/index.css", `@import "./tokens.css";\n@import "./colour.css";\n`)
 
   // --- packages/ui (Nuxt layer + shared Vue components) ---
@@ -771,10 +781,7 @@ describe("${comp}", () => {
   )
   emit("apps/web-app/vitest.config.ts", `export default { test: { environment: "node" } }\n`)
   emit("apps/web-app/playwright.config.ts", `export default { testDir: "./tests/e2e" }\n`)
-  emit(
-    "apps/web-app/app/app.vue",
-    `<template><NuxtLayout><NuxtPage /></NuxtLayout></template>\n`,
-  )
+  emit("apps/web-app/app/app.vue", `<template><NuxtLayout><NuxtPage /></NuxtLayout></template>\n`)
   emit(
     "apps/web-app/app/layouts/default.vue",
     `<script setup lang="ts">
@@ -1354,7 +1361,10 @@ const { notifySaved } = useNotifications()
 <template><button @click="notifySaved">Save</button></template>
 `,
   )
-  emit("apps/web-app/app/pages/about.vue", `<template><div class="about-page">About Motolab</div></template>\n`)
+  emit(
+    "apps/web-app/app/pages/about.vue",
+    `<template><div class="about-page">About Motolab</div></template>\n`,
+  )
   emit("apps/web-app/app/pages/faq.vue", `<template><div class="faq-page">FAQ</div></template>\n`)
 
   // Server API routes (Nitro)
@@ -2206,10 +2216,7 @@ export * from "./routes/dealers"
 
   // --- Extended coverage fixtures (Nitro server/utils, Vue provide/inject, defineAsyncComponent, ---
   // --- namespace re-export, circular modules, CJS require, Prisma model-level, Nuxt plugin, dynamic coverage) ---
-  emit(
-    "packages/domain/src/tax-ns.ts",
-    `export * as taxNs from "./tax"\n`,
-  )
+  emit("packages/domain/src/tax-ns.ts", `export * as taxNs from "./tax"\n`)
   emit(
     "packages/domain/test/namespace-reexport.test.ts",
     `
@@ -2450,10 +2457,7 @@ export async function findVerifiedDealers(prisma: any) {
 }
 `,
   )
-  emit(
-    "packages/db/src/index.ts",
-    `export * from "./vehicleRepo"\nexport * from "./dealerRepo"\n`,
-  )
+  emit("packages/db/src/index.ts", `export * from "./vehicleRepo"\nexport * from "./dealerRepo"\n`)
   emit(
     "packages/db/test/vehicleRepo.test.ts",
     `

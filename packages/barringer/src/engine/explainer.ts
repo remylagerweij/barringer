@@ -15,7 +15,7 @@ export function explainFromResult(
   // 1. Check direct provenance (deterministic value/style/self_edit or fail_open)
   const chain = result.provenance.get(normTarget)
   if (chain && chain.length > 0) {
-    if (chain[0].edgeKind === "fail_open") {
+    if (chain[0]!.edgeKind === "fail_open") {
       return {
         target: normTarget,
         triggered: true,

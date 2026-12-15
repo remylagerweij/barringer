@@ -1,8 +1,9 @@
-import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs"
+import { existsSync, mkdirSync, realpathSync, rmSync, statSync } from "node:fs"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
-import { extractFileFacts, type ExtractedFileFacts } from "../parser/extract.js"
+import { resolveCommit } from "../git/diff.js"
+import { contentRefPatterns } from "../parser/content-refs.js"
+import type { ExtractedFileFacts } from "../parser/extract.js"
 import { parseFilesParallel, parseFilesSync } from "../parser/worker-pool.js"
 import { ModuleResolver } from "../resolver/module-resolver.js"
 import {
@@ -18,9 +19,7 @@ import {
 import type { DiscoveredFile, RepoTopology } from "../workspace/discovery.js"
 import { CsrGraph, type CsrEdgeInput } from "./csr.js"
 
-function sha256Full(text: string): string {
-  return createHash("sha256").update(text).digest("hex")
-}
+export const GRAPH_SCHEMA_VERSION = "5"
 
 function matchApiRoutePattern(callRoute: string, definedPattern: string): boolean {
   if (callRoute === definedPattern) return true
@@ -32,7 +31,7 @@ function matchApiRoutePattern(callRoute: string, definedPattern: string): boolea
     if (!lastDef?.endsWith("*")) return false
   }
   for (let i = 0; i < defParts.length; i++) {
-    const dp = defParts[i]
+    const dp = defParts[i]!
     const cp = callParts[i]
     if (!cp) return false
     if (dp.endsWith("*")) return true
@@ -56,6 +55,16 @@ export class GraphStore {
     this.csrPath = path.join(this.dbDir, "graph.csr.bin")
     this.db = new DatabaseSync(this.dbPath)
     this.initSchema()
+    if (this.getMeta("schema_version") !== GRAPH_SCHEMA_VERSION) {
+      // Facts extracted by an older schema are incomplete; drop them so the next sync reparses all.
+      // Generation 0 tells callers the graph was never built, so they run a full build.
+      this.db.exec("DELETE FROM files")
+      this.db.exec(
+        "DELETE FROM meta WHERE key IN ('db_generation', 'graph_head_sha', 'topology_cache_json')",
+      )
+      rmSync(this.csrPath, { force: true })
+      this.setMeta("schema_version", GRAPH_SCHEMA_VERSION)
+    }
   }
 
   private initSchema(): void {
@@ -166,6 +175,12 @@ export class GraphStore {
         PRIMARY KEY (test_file_path, target_file_path)
       );
 
+      CREATE TABLE IF NOT EXISTS content_refs (
+        file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+        pattern TEXT NOT NULL,
+        PRIMARY KEY (file_id, pattern)
+      );
+
       CREATE INDEX IF NOT EXISTS idx_symbols_file ON symbols(file_id);
       CREATE INDEX IF NOT EXISTS idx_edges_dst ON edges(dst_symbol_id);
       CREATE INDEX IF NOT EXISTS idx_raw_imports_target ON raw_imports(target_file_id);
@@ -177,8 +192,7 @@ export class GraphStore {
 
   getGeneration(): number {
     const row = this.db.prepare("SELECT value FROM meta WHERE key = 'db_generation'").get() as
-      | { value: string }
-      | undefined
+      { value: string } | undefined
     return row ? Number(row.value) : 0
   }
 
@@ -190,10 +204,19 @@ export class GraphStore {
     return next
   }
 
+  /** The commit whose working tree the graph was last synced from; null outside git. */
+  getGraphHead(): string | null {
+    return this.getMeta("graph_head_sha")
+  }
+
+  private recordGraphHead(repoRoot: string): void {
+    const sha = resolveCommit(repoRoot, "HEAD")
+    if (sha) this.setMeta("graph_head_sha", sha)
+  }
+
   getMeta(key: string): string | null {
     const row = this.db.prepare("SELECT value FROM meta WHERE key = ?").get(key) as
-      | { value: string }
-      | undefined
+      { value: string } | undefined
     return row ? row.value : null
   }
 
@@ -216,30 +239,48 @@ export class GraphStore {
   ): { reparsedCount: number; deletedCount: number; generation: number } {
     const plan = this.prepareSyncPlan(topology, options)
     if (!plan) {
-      return { reparsedCount: 0, deletedCount: 0, generation: this.getGeneration() }
+      this.recordGraphHead(topology.repoRoot)
+      return {
+        reparsedCount: 0,
+        deletedCount: 0,
+        generation: this.getGeneration(),
+      }
     }
     const rawParsed = parseFilesSync(
       plan.toParse,
       topology.nuxtAutoImports,
       topology.nitroAutoImports,
     )
-    return this.commitSyncPlan(topology, plan, rawParsed, options)
+    const res = this.commitSyncPlan(topology, plan, rawParsed, options)
+    this.recordGraphHead(topology.repoRoot)
+    return res
   }
 
   async syncTopologyAsync(
     topology: RepoTopology,
     options?: { hintChangedPaths?: string[]; forceFull?: boolean },
-  ): Promise<{ reparsedCount: number; deletedCount: number; generation: number }> {
+  ): Promise<{
+    reparsedCount: number
+    deletedCount: number
+    generation: number
+  }> {
     const plan = this.prepareSyncPlan(topology, options)
     if (!plan) {
-      return { reparsedCount: 0, deletedCount: 0, generation: this.getGeneration() }
+      this.recordGraphHead(topology.repoRoot)
+      return {
+        reparsedCount: 0,
+        deletedCount: 0,
+        generation: this.getGeneration(),
+      }
     }
     const rawParsed = await parseFilesParallel(
       plan.toParse,
       topology.nuxtAutoImports,
       topology.nitroAutoImports,
     )
-    return this.commitSyncPlan(topology, plan, rawParsed, options)
+    const res = this.commitSyncPlan(topology, plan, rawParsed, options)
+    this.recordGraphHead(topology.repoRoot)
+    return res
   }
 
   private prepareSyncPlan(
@@ -247,7 +288,9 @@ export class GraphStore {
     options?: { hintChangedPaths?: string[]; forceFull?: boolean },
   ) {
     const existingRows = this.db
-      .prepare("SELECT id, path, workspace, content_hash, mtime_ms, size, kind, parse_status, has_dynamic_import FROM files")
+      .prepare(
+        "SELECT id, path, workspace, content_hash, mtime_ms, size, kind, parse_status, has_dynamic_import FROM files",
+      )
       .all() as Array<{
       id: number
       path: string
@@ -301,22 +344,39 @@ export class GraphStore {
   private commitSyncPlan(
     topology: RepoTopology,
     plan: NonNullable<ReturnType<GraphStore["prepareSyncPlan"]>>,
-    rawParsed: Array<{ relPath: string; contentHash: string; facts: ExtractedFileFacts }>,
+    rawParsed: Array<{
+      relPath: string
+      contentHash: string
+      facts: ExtractedFileFacts
+    }>,
     options?: { hintChangedPaths?: string[]; forceFull?: boolean },
   ): { reparsedCount: number; deletedCount: number; generation: number } {
     const resolver = new ModuleResolver(topology)
     const { existingRows, existingByPath, deletedPaths } = plan
-    const parsedList: Array<{ file: DiscoveredFile; contentHash: string; facts: ExtractedFileFacts }> = []
+    const parsedList: Array<{
+      file: DiscoveredFile
+      contentHash: string
+      facts: ExtractedFileFacts
+    }> = []
     const mtimeUpdates: Array<{ id: number; mtimeMs: number; size: number }> = []
 
     for (const item of rawParsed) {
       const df = topology.fileMap.get(item.relPath)
       if (!df) continue
       const ex = existingByPath.get(df.relPath)
-      if (!options?.forceFull && ex && ex.content_hash === item.contentHash && ex.kind === df.kind) {
+      if (
+        !options?.forceFull &&
+        ex &&
+        ex.content_hash === item.contentHash &&
+        ex.kind === df.kind
+      ) {
         mtimeUpdates.push({ id: ex.id, mtimeMs: df.mtimeMs, size: df.size })
       } else {
-        parsedList.push({ file: df, contentHash: item.contentHash, facts: item.facts })
+        parsedList.push({
+          file: df,
+          contentHash: item.contentHash,
+          facts: item.facts,
+        })
       }
     }
 
@@ -327,7 +387,11 @@ export class GraphStore {
         for (const u of mtimeUpdates) upd.run(u.mtimeMs, u.size, u.id)
         this.db.exec("COMMIT")
       }
-      return { reparsedCount: 0, deletedCount: 0, generation: this.getGeneration() }
+      return {
+        reparsedCount: 0,
+        deletedCount: 0,
+        generation: this.getGeneration(),
+      }
     }
 
     this.db.exec("BEGIN")
@@ -373,9 +437,15 @@ export class GraphStore {
       `)
 
       const delRawImportsByFile = this.db.prepare("DELETE FROM raw_imports WHERE src_file_id = ?")
-      const delRawReexportsByFile = this.db.prepare("DELETE FROM raw_reexports WHERE src_file_id = ?")
+      const delRawReexportsByFile = this.db.prepare(
+        "DELETE FROM raw_reexports WHERE src_file_id = ?",
+      )
       const delMocksByFile = this.db.prepare("DELETE FROM test_mocks WHERE test_file_id = ?")
       const delE2eByFile = this.db.prepare("DELETE FROM e2e_specs WHERE file_id = ?")
+      const delContentRefsByFile = this.db.prepare("DELETE FROM content_refs WHERE file_id = ?")
+      const insContentRef = this.db.prepare(
+        "INSERT OR IGNORE INTO content_refs(file_id, pattern) VALUES (?, ?)",
+      )
       const insSymbol = this.db.prepare(`
         INSERT INTO symbols(file_id, name, kind, value_hash, type_hash, style_hash, is_exported)
         VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -420,6 +490,17 @@ export class GraphStore {
         delRawReexportsByFile.run(fileId)
         delMocksByFile.run(fileId)
         delE2eByFile.run(fileId)
+        delContentRefsByFile.run(fileId)
+        const wsRoot = topology.workspaces.get(item.file.workspace)?.rootDir ?? "."
+        for (const lit of item.facts.contentRefs ?? []) {
+          for (const pattern of contentRefPatterns(
+            lit,
+            item.file.relPath,
+            wsRoot,
+            item.file.kind.startsWith("test_"),
+          ))
+            insContentRef.run(fileId, pattern)
+        }
 
         // Upsert current symbols in-place to preserve symbol IDs for incoming edges
         const keepNames = new Set<string>()
@@ -521,11 +602,15 @@ export class GraphStore {
       if (!options?.forceFull && dirtyFileIds.size > 0 && dirtyFileIds.size < existingRows.length) {
         const placeholders = [...dirtyFileIds].map(() => "?").join(",")
         const revImporters = this.db
-          .prepare(`SELECT DISTINCT src_file_id FROM raw_imports WHERE target_file_id IN (${placeholders})`)
+          .prepare(
+            `SELECT DISTINCT src_file_id FROM raw_imports WHERE target_file_id IN (${placeholders})`,
+          )
           .all(...dirtyFileIds) as Array<{ src_file_id: number }>
         for (const r of revImporters) dependentFileIds.add(Number(r.src_file_id))
         const revReexporters = this.db
-          .prepare(`SELECT DISTINCT src_file_id FROM raw_reexports WHERE target_file_id IN (${placeholders})`)
+          .prepare(
+            `SELECT DISTINCT src_file_id FROM raw_reexports WHERE target_file_id IN (${placeholders})`,
+          )
           .all(...dirtyFileIds) as Array<{ src_file_id: number }>
         for (const r of revReexporters) dependentFileIds.add(Number(r.src_file_id))
       }
@@ -560,13 +645,21 @@ export class GraphStore {
           const targetIsCss = targetRel.endsWith(".css") || targetRel.endsWith(".scss")
           const valueEdgeCode = targetIsCss
             ? EDGE_KIND_CODE.style
-            : (imp.edgeKindHint ? EDGE_KIND_CODE[imp.edgeKindHint] : EDGE_KIND_CODE.value)
+            : imp.edgeKindHint
+              ? EDGE_KIND_CODE[imp.edgeKindHint]
+              : EDGE_KIND_CODE.value
 
           for (const srcSym of imp.usedBySymbols) {
             insRawImport.run(fileId, srcSym, targetId, imp.importedName, valueEdgeCode)
             // Also register module_init side-effect dependency for runtime imports
             if (!targetIsCss) {
-              insRawImport.run(fileId, srcSym, targetId, "__module_init__", EDGE_KIND_CODE.side_effect)
+              insRawImport.run(
+                fileId,
+                srcSym,
+                targetId,
+                "__module_init__",
+                EDGE_KIND_CODE.side_effect,
+              )
             }
           }
           for (const srcSym of imp.usedInTypesBySymbols) {
@@ -587,7 +680,13 @@ export class GraphStore {
         for (const ai of facts.autoImportRefs) {
           const targetId = filePathToId.get(ai.entry.filePath)
           if (!targetId) continue
-          insRawImport.run(fileId, ai.fromSymbol, targetId, ai.entry.exportName, EDGE_KIND_CODE[ai.edgeKind])
+          insRawImport.run(
+            fileId,
+            ai.fromSymbol,
+            targetId,
+            ai.entry.exportName,
+            EDGE_KIND_CODE[ai.edgeKind],
+          )
         }
 
         // CSS @imports -> raw_imports
@@ -625,7 +724,13 @@ export class GraphStore {
           for (const call of facts.apiCalls) {
             for (const rt of wsRoutes) {
               if (matchApiRoutePattern(call.route, rt.pattern)) {
-                insRawImport.run(fileId, call.fromSymbol, rt.fileId, "default", EDGE_KIND_CODE.api_route)
+                insRawImport.run(
+                  fileId,
+                  call.fromSymbol,
+                  rt.fileId,
+                  "default",
+                  EDGE_KIND_CODE.api_route,
+                )
               }
             }
           }
@@ -652,7 +757,10 @@ export class GraphStore {
       for (const pr of provideRows) {
         const key = String(pr.name)
         if (!providersByKey.has(key)) providersByKey.set(key, [])
-        providersByKey.get(key)!.push({ fileId: Number(pr.file_id), workspace: String(pr.workspace) })
+        providersByKey.get(key)!.push({
+          fileId: Number(pr.file_id),
+          workspace: String(pr.workspace),
+        })
       }
 
       const prismaRows = this.db
@@ -665,7 +773,10 @@ export class GraphStore {
       for (const pm of prismaRows) {
         const mName = String(pm.name)
         if (!prismaByModel.has(mName)) prismaByModel.set(mName, [])
-        prismaByModel.get(mName)!.push({ fileId: Number(pm.file_id), workspace: String(pm.workspace) })
+        prismaByModel.get(mName)!.push({
+          fileId: Number(pm.file_id),
+          workspace: String(pm.workspace),
+        })
       }
 
       for (const [fileId, { file, facts }] of fileFactsById) {
@@ -676,7 +787,13 @@ export class GraphStore {
             const symKey = `__provide__:${inj.key}`
             for (const prov of providersByKey.get(symKey) ?? []) {
               if (allowedWs.has(prov.workspace) && prov.fileId !== fileId) {
-                insRawImport.run(fileId, inj.fromSymbol, prov.fileId, symKey, EDGE_KIND_CODE.provide_inject)
+                insRawImport.run(
+                  fileId,
+                  inj.fromSymbol,
+                  prov.fileId,
+                  symKey,
+                  EDGE_KIND_CODE.provide_inject,
+                )
               }
             }
           }
@@ -685,7 +802,13 @@ export class GraphStore {
           for (const pref of facts.prismaModelRefs) {
             const targets = prismaByModel.get(pref.modelName) ?? []
             for (const t of targets) {
-              insRawImport.run(fileId, pref.fromSymbol, t.fileId, pref.modelName, EDGE_KIND_CODE.prisma_model)
+              insRawImport.run(
+                fileId,
+                pref.fromSymbol,
+                t.fileId,
+                pref.modelName,
+                EDGE_KIND_CODE.prisma_model,
+              )
             }
           }
         }
@@ -702,7 +825,11 @@ export class GraphStore {
         this.saveTopologyCache(topology)
       }
       this.db.exec("COMMIT")
-      return { reparsedCount: parsedList.length, deletedCount: deletedPaths.length, generation }
+      return {
+        reparsedCount: parsedList.length,
+        deletedCount: deletedPaths.length,
+        generation,
+      }
     } catch (err) {
       this.db.exec("ROLLBACK")
       throw err
@@ -716,9 +843,18 @@ export class GraphStore {
   private resolveSymbolEdges(scopedSrcFileIds: Set<number> | null): void {
     const allSyms = this.db
       .prepare("SELECT id, file_id, name, kind, is_exported FROM symbols")
-      .all() as Array<{ id: number; file_id: number; name: string; kind: string; is_exported: number }>
+      .all() as Array<{
+      id: number
+      file_id: number
+      name: string
+      kind: string
+      is_exported: number
+    }>
 
-    const fileSymMap = new Map<number, Map<string, { id: number; isExported: boolean; kind: string }>>()
+    const fileSymMap = new Map<
+      number,
+      Map<string, { id: number; isExported: boolean; kind: string }>
+    >()
     for (const s of allSyms) {
       const fid = Number(s.file_id)
       if (!fileSymMap.has(fid)) fileSymMap.set(fid, new Map())
@@ -730,7 +866,9 @@ export class GraphStore {
     }
 
     const allReexports = this.db
-      .prepare("SELECT src_file_id, target_file_id, import_name, export_name, is_type FROM raw_reexports")
+      .prepare(
+        "SELECT src_file_id, target_file_id, import_name, export_name, is_type FROM raw_reexports",
+      )
       .all() as Array<{
       src_file_id: number
       target_file_id: number
@@ -758,10 +896,17 @@ export class GraphStore {
       "INSERT OR IGNORE INTO edges(src_symbol_id, dst_symbol_id, edge_kind) VALUES (?, ?, ?)",
     )
 
-    const ensureSymbol = (fileId: number, name: string, hashTag: string, isType: boolean): number => {
+    const ensureSymbol = (
+      fileId: number,
+      name: string,
+      hashTag: string,
+      isType: boolean,
+    ): number => {
       const existing = fileSymMap.get(fileId)?.get(name)
       if (existing) return existing.id
-      const row = insSym.get(fileId, name, isType ? "" : hashTag, hashTag) as { id: number }
+      const row = insSym.get(fileId, name, isType ? "" : hashTag, hashTag) as {
+        id: number
+      }
       const id = Number(row.id)
       if (!fileSymMap.has(fileId)) fileSymMap.set(fileId, new Map())
       fileSymMap.get(fileId)!.set(name, { id, isExported: true, kind: "reexport" })
@@ -797,7 +942,11 @@ export class GraphStore {
               re.is_type === 1,
             )
             for (const tid of targets) {
-              insEdge.run(bridgeId, tid, re.is_type === 1 ? EDGE_KIND_CODE.type : EDGE_KIND_CODE.reexport)
+              insEdge.run(
+                bridgeId,
+                tid,
+                re.is_type === 1 ? EDGE_KIND_CODE.type : EDGE_KIND_CODE.reexport,
+              )
             }
             outIds.push(bridgeId)
           }
@@ -817,7 +966,11 @@ export class GraphStore {
               re.is_type === 1,
             )
             for (const tid of targets) {
-              insEdge.run(bridgeId, tid, re.is_type === 1 ? EDGE_KIND_CODE.type : EDGE_KIND_CODE.reexport)
+              insEdge.run(
+                bridgeId,
+                tid,
+                re.is_type === 1 ? EDGE_KIND_CODE.type : EDGE_KIND_CODE.reexport,
+              )
             }
             outIds.push(bridgeId)
           }
@@ -837,7 +990,11 @@ export class GraphStore {
               re.is_type === 1,
             )
             for (const tid of targets) {
-              insEdge.run(bridgeId, tid, re.is_type === 1 ? EDGE_KIND_CODE.type : EDGE_KIND_CODE.reexport)
+              insEdge.run(
+                bridgeId,
+                tid,
+                re.is_type === 1 ? EDGE_KIND_CODE.type : EDGE_KIND_CODE.reexport,
+              )
             }
             outIds.push(bridgeId)
           }
@@ -882,28 +1039,31 @@ export class GraphStore {
         .run(...fids, ...fids)
     }
 
-    const rawImports = scopedSrcFileIds && scopedSrcFileIds.size > 0
-      ? (this.db
-          .prepare(
-            `SELECT src_file_id, src_symbol, target_file_id, imported_name, edge_kind
+    const rawImports =
+      scopedSrcFileIds && scopedSrcFileIds.size > 0
+        ? (this.db
+            .prepare(
+              `SELECT src_file_id, src_symbol, target_file_id, imported_name, edge_kind
              FROM raw_imports WHERE src_file_id IN (${[...scopedSrcFileIds].map(() => "?").join(",")})`,
-          )
-          .all(...scopedSrcFileIds) as Array<{
-          src_file_id: number
-          src_symbol: string
-          target_file_id: number
-          imported_name: string
-          edge_kind: number
-        }>)
-      : (this.db
-          .prepare("SELECT src_file_id, src_symbol, target_file_id, imported_name, edge_kind FROM raw_imports")
-          .all() as Array<{
-          src_file_id: number
-          src_symbol: string
-          target_file_id: number
-          imported_name: string
-          edge_kind: number
-        }>)
+            )
+            .all(...scopedSrcFileIds) as Array<{
+            src_file_id: number
+            src_symbol: string
+            target_file_id: number
+            imported_name: string
+            edge_kind: number
+          }>)
+        : (this.db
+            .prepare(
+              "SELECT src_file_id, src_symbol, target_file_id, imported_name, edge_kind FROM raw_imports",
+            )
+            .all() as Array<{
+            src_file_id: number
+            src_symbol: string
+            target_file_id: number
+            imported_name: string
+            edge_kind: number
+          }>)
 
     for (const ri of rawImports) {
       const srcFileId = Number(ri.src_file_id)
@@ -968,7 +1128,9 @@ export class GraphStore {
       symToFile.set(id, Number(r.file_id))
     }
 
-    const fileCountRow = this.db.prepare("SELECT MAX(id) AS m FROM files").get() as { m: number | null }
+    const fileCountRow = this.db.prepare("SELECT MAX(id) AS m FROM files").get() as {
+      m: number | null
+    }
     const fileCount = Number(fileCountRow?.m ?? 0)
 
     const edgeRows = this.db
@@ -993,7 +1155,9 @@ export class GraphStore {
 
   getAllFiles(): FileRecord[] {
     const rows = this.db
-      .prepare("SELECT id, path, workspace, content_hash, mtime_ms, kind, parse_status, has_dynamic_import FROM files")
+      .prepare(
+        "SELECT id, path, workspace, content_hash, mtime_ms, kind, parse_status, has_dynamic_import FROM files",
+      )
       .all() as Array<Record<string, unknown>>
     return rows.map((r) => ({
       id: Number(r.id),
@@ -1130,7 +1294,8 @@ export class GraphStore {
         `SELECT SUM(fail_count) AS fails, SUM(total_runs) AS runs
          FROM co_failures WHERE e2e_spec_path = ? AND changed_path IN (${ph})`,
       )
-      .get(e2eSpecPath, ...changedPaths) as { fails: number | null; runs: number | null } | undefined
+      .get(e2eSpecPath, ...changedPaths) as
+      { fails: number | null; runs: number | null } | undefined
     const fails = Number(row?.fails ?? 0)
     const runs = Number(row?.runs ?? 0)
     if (runs === 0) return 0
@@ -1143,10 +1308,22 @@ export class GraphStore {
     const payload = {
       workspaces: [...topology.workspaces.entries()],
       packageToWorkspace: [...topology.packageToWorkspace.entries()],
-      reverseWorkspaceDeps: [...topology.reverseWorkspaceDeps.entries()].map(([k, v]) => [k, [...v]]),
-      nuxtAutoImports: [...topology.nuxtAutoImports.entries()].map(([ws, m]) => [ws, [...m.entries()]]),
-      nitroAutoImports: [...topology.nitroAutoImports.entries()].map(([ws, m]) => [ws, [...m.entries()]]),
+      reverseWorkspaceDeps: [...topology.reverseWorkspaceDeps.entries()].map(([k, v]) => [
+        k,
+        [...v],
+      ]),
+      nuxtAutoImports: [...topology.nuxtAutoImports.entries()].map(([ws, m]) => [
+        ws,
+        [...m.entries()],
+      ]),
+      nitroAutoImports: [...topology.nitroAutoImports.entries()].map(([ws, m]) => [
+        ws,
+        [...m.entries()],
+      ]),
       routes: topology.routes,
+      e2eTestDirs: topology.e2eTestDirs,
+      e2eServedWorkspaces: topology.e2eServedWorkspaces,
+      e2eTestMatch: topology.e2eTestMatch,
     }
     this.setMeta("topology_cache_json", JSON.stringify(payload))
   }
@@ -1163,6 +1340,9 @@ export class GraphStore {
         nuxtAutoImports: Array<[string, Array<[string, AutoImportEntry]>]>
         nitroAutoImports?: Array<[string, Array<[string, AutoImportEntry]>]>
         routes: RouteEntry[]
+        e2eTestDirs?: string[]
+        e2eServedWorkspaces?: Array<{ testDir: string; workspace: string }>
+        e2eTestMatch?: Array<{ dir: string; pattern: string }>
       }
       let absRoot = path.resolve(repoRoot)
       try {
@@ -1173,7 +1353,13 @@ export class GraphStore {
       const changedSet = new Set(changedRelPaths)
       const rows = this.db
         .prepare("SELECT path, workspace, kind, mtime_ms, size FROM files")
-        .all() as Array<{ path: string; workspace: string; kind: string; mtime_ms: number; size: number }>
+        .all() as Array<{
+        path: string
+        workspace: string
+        kind: string
+        mtime_ms: number
+        size: number
+      }>
 
       const files: DiscoveredFile[] = []
       const fileMap = new Map<string, DiscoveredFile>()
@@ -1219,13 +1405,47 @@ export class GraphStore {
           (parsed.nitroAutoImports ?? []).map(([ws, entries]) => [ws, new Map(entries)]),
         ),
         routes: parsed.routes,
+        e2eTestDirs: parsed.e2eTestDirs ?? [],
+        e2eServedWorkspaces: parsed.e2eServedWorkspaces ?? [],
+        e2eTestMatch: parsed.e2eTestMatch ?? [],
       }
     } catch {
       return null
     }
   }
 
-  insertDynamicEdges(entries: Array<{ testFile: string; targetFile: string; source?: string }>): number {
+  /** Whether any file imports or re-exports from this one. */
+  hasImporters(fileId: number): boolean {
+    return (
+      this.db
+        .prepare(
+          "SELECT 1 FROM raw_imports WHERE target_file_id = ? UNION ALL SELECT 1 FROM raw_reexports WHERE target_file_id = ? LIMIT 1",
+        )
+        .get(fileId, fileId) !== undefined
+    )
+  }
+
+  getContentRefs(): Array<{
+    filePath: string
+    kind: string
+    workspace: string
+    pattern: string
+  }> {
+    return this.db
+      .prepare(
+        "SELECT f.path AS filePath, f.kind AS kind, f.workspace AS workspace, c.pattern AS pattern FROM content_refs c JOIN files f ON f.id = c.file_id",
+      )
+      .all() as Array<{
+      filePath: string
+      kind: string
+      workspace: string
+      pattern: string
+    }>
+  }
+
+  insertDynamicEdges(
+    entries: Array<{ testFile: string; targetFile: string; source?: string }>,
+  ): number {
     const ins = this.db.prepare(
       "INSERT OR IGNORE INTO dynamic_edges(test_file_path, target_file_path, source) VALUES (?, ?, ?)",
     )
@@ -1242,14 +1462,19 @@ export class GraphStore {
     }
   }
 
-  getDynamicTestsForTargets(targetPaths: string[]): Array<{ testFile: string; targetFile: string }> {
+  getDynamicTestsForTargets(
+    targetPaths: string[],
+  ): Array<{ testFile: string; targetFile: string }> {
     if (targetPaths.length === 0) return []
     const ph = targetPaths.map(() => "?").join(",")
     const rows = this.db
       .prepare(
         `SELECT test_file_path, target_file_path FROM dynamic_edges WHERE target_file_path IN (${ph})`,
       )
-      .all(...targetPaths) as Array<{ test_file_path: string; target_file_path: string }>
+      .all(...targetPaths) as Array<{
+      test_file_path: string
+      target_file_path: string
+    }>
     return rows.map((r) => ({
       testFile: String(r.test_file_path),
       targetFile: String(r.target_file_path),
@@ -1258,7 +1483,9 @@ export class GraphStore {
 
   /** Forward edges helper for transitive mock verification */
   getForwardAdjacency(): Map<number, Array<{ dstSymbolId: number; edgeKindCode: number }>> {
-    const rows = this.db.prepare("SELECT src_symbol_id, dst_symbol_id, edge_kind FROM edges").all() as Array<{
+    const rows = this.db
+      .prepare("SELECT src_symbol_id, dst_symbol_id, edge_kind FROM edges")
+      .all() as Array<{
       src_symbol_id: number
       dst_symbol_id: number
       edge_kind: number
@@ -1267,7 +1494,10 @@ export class GraphStore {
     for (const r of rows) {
       const s = Number(r.src_symbol_id)
       if (!fwd.has(s)) fwd.set(s, [])
-      fwd.get(s)!.push({ dstSymbolId: Number(r.dst_symbol_id), edgeKindCode: Number(r.edge_kind) })
+      fwd.get(s)!.push({
+        dstSymbolId: Number(r.dst_symbol_id),
+        edgeKindCode: Number(r.edge_kind),
+      })
     }
     return fwd
   }

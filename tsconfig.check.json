@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "declaration": false,
+    "sourceMap": false
+  },
+  "include": [
+    "packages/barringer/src/**/*.ts",
+    "packages/barringer/test/**/*.ts",
+    "benchmarks/**/*.ts",
+    "fixtures/blast-radius-lab/oracle/**/*.ts"
+  ]
+}

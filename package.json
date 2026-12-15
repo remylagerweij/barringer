@@ -19,25 +19,41 @@
   "engines": {
     "node": ">=24.0.0"
   },
+  "packageManager": "pnpm@12.29.0",
   "scripts": {
     "build": "pnpm --filter barringer build",
     "test": "pnpm --filter barringer test",
-    "eval": "npx tsx benchmarks/evaluate.ts",
-    "bench": "npx tsx benchmarks/scale-bench.ts",
-    "bench:replay": "npx tsx benchmarks/repo-replay.ts",
+    "eval": "tsx benchmarks/evaluate.ts",
+    "bench": "tsx benchmarks/scale-bench.ts",
+    "bench:replay": "tsx benchmarks/repo-replay.ts",
+    "bench:failure-replay": "tsx benchmarks/failure-replay.ts",
+    "bench:collect-ci-failures": "tsx benchmarks/collect-ci-failures.ts",
     "changeset": "changeset",
     "version": "changeset version",
-    "release": "pnpm build && changeset publish"
+    "release": "pnpm build && changeset publish",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc -p tsconfig.check.json",
+    "lint:package": "pnpm build && publint packages/barringer && attw --pack packages/barringer --profile esm-only",
+    "smoke:pack": "node scripts/smoke-pack.mjs",
+    "check": "pnpm format:check && pnpm typecheck && pnpm test && pnpm lint:package && pnpm smoke:pack",
+    "test:coverage": "pnpm --filter barringer test:coverage",
+    "test:oracle-manifest": "vitest run fixtures/blast-radius-lab/oracle/validate-oracle.test.ts"
   },
   "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.6",
     "@changesets/cli": "^3.2.0",
     "@types/node": "^24.0.0",
+    "@vitest/coverage-v8": "5.1.2",
     "@vue/compiler-sfc": "^3.5.47",
     "barringer": "workspace:*",
     "oxc-parser": "^0.163.0",
     "oxc-resolver": "^11.25.0",
+    "prettier": "^3.10.3",
+    "publint": "^0.3.25",
     "tsx": "^4.19.3",
-    "typescript": "^5.8.2",
-    "vitest": "^3.1.1"
+    "typescript": "7.0.2",
+    "typescript-js-api": "npm:typescript@6.0.3",
+    "vitest": "5.1.2"
   }
 }

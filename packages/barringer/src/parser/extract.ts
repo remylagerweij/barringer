@@ -2,7 +2,14 @@ import path from "node:path"
 import { parse as parseSfc } from "@vue/compiler-sfc"
 import { parseSync } from "oxc-parser"
 import type { AutoImportEntry, EdgeKind, FileKind, ParseStatus } from "../types.js"
-import { hashAstType, hashAstValue, hashVueTemplateAst, normalizeCssAndHash, sha256Short } from "./ast-hash.js"
+import {
+  hashAstType,
+  hashAstValue,
+  hashVueTemplateAst,
+  normalizeCssAndHash,
+  sha256Short,
+} from "./ast-hash.js"
+import { collectContentRefs } from "./content-refs.js"
 import { extractPrismaFacts } from "./prisma.js"
 
 export interface ExtractedSymbol {
@@ -52,7 +59,11 @@ export interface ExtractedFileFacts {
   intraEdges: Array<{ fromSymbol: string; toSymbol: string }>
   imports: ExtractedImport[]
   reexports: ExtractedReexport[]
-  autoImportRefs: Array<{ fromSymbol: string; entry: AutoImportEntry; edgeKind: EdgeKind }>
+  autoImportRefs: Array<{
+    fromSymbol: string
+    entry: AutoImportEntry
+    edgeKind: EdgeKind
+  }>
   provideInjectRefs: Array<{ fromSymbol: string; key: string }>
   prismaModelRefs: Array<{ fromSymbol: string; modelName: string }>
   apiCalls: Array<{ fromSymbol: string; route: string }>
@@ -61,6 +72,7 @@ export interface ExtractedFileFacts {
   usesCssVars: boolean
   hasStyleBlock: boolean
   e2eMeta?: ExtractedE2eMeta
+  contentRefs: string[]
 }
 
 const TYPE_NODE_TYPES = new Set([
@@ -207,25 +219,42 @@ function extractApiRouteFromCall(node: Record<string, unknown>): string | null {
   if (!callee) return null
   let fnName = ""
   if (callee.type === "Identifier") fnName = String(callee.name)
-  else if (callee.type === "MemberExpression" && callee.property && (callee.property as Record<string, unknown>).type === "Identifier") {
+  else if (
+    callee.type === "MemberExpression" &&
+    callee.property &&
+    (callee.property as Record<string, unknown>).type === "Identifier"
+  ) {
     fnName = String((callee.property as Record<string, unknown>).name)
   }
-  if (fnName !== "$fetch" && fnName !== "useFetch" && fnName !== "useLazyFetch" && fnName !== "fetch") {
+  if (
+    fnName !== "$fetch" &&
+    fnName !== "useFetch" &&
+    fnName !== "useLazyFetch" &&
+    fnName !== "fetch"
+  ) {
     return null
   }
   const args = node.arguments as unknown[] | undefined
   if (!args || args.length === 0) return null
   const first = args[0] as Record<string, unknown> | undefined
   if (!first) return null
-  if (first.type === "Literal" && typeof first.value === "string" && first.value.startsWith("/api/")) {
-    return first.value.split("?")[0]
+  if (
+    first.type === "Literal" &&
+    typeof first.value === "string" &&
+    first.value.startsWith("/api/")
+  ) {
+    return first.value.split("?")[0]!
   }
   if (first.type === "TemplateLiteral" && Array.isArray(first.quasis) && first.quasis.length > 0) {
     const parts = (first.quasis as Array<Record<string, unknown>>).map((q) => {
       const val = q.value as Record<string, unknown> | undefined
-      return typeof val?.cooked === "string" ? val.cooked : typeof val?.raw === "string" ? val.raw : ""
+      return typeof val?.cooked === "string"
+        ? val.cooked
+        : typeof val?.raw === "string"
+          ? val.raw
+          : ""
     })
-    const joined = parts.join(":param").split("?")[0]
+    const joined = parts.join(":param").split("?")[0]!
     if (joined.startsWith("/api/")) return joined
   }
   return null
@@ -245,7 +274,7 @@ function normalizeE2eRoutePattern(raw: string): string {
   if (starIdx >= 0) {
     s = s.slice(starIdx)
   }
-  s = s.split("?")[0].split("#")[0].replace(/\*+$/, "")
+  s = s.split("?")[0]!.split("#")[0]!.replace(/\*+$/, "")
   if (!s.startsWith("/")) s = "/" + s
   return s === "" ? "/" : s
 }
@@ -287,11 +316,7 @@ interface SpecialCallCollectors {
   }
 }
 
-function extractSpecialCalls(
-  node: unknown,
-  fromSymbol: string,
-  col: SpecialCallCollectors,
-): void {
+function extractSpecialCalls(node: unknown, fromSymbol: string, col: SpecialCallCollectors): void {
   if (!node || typeof node !== "object") return
   if (Array.isArray(node)) {
     for (const item of node) extractSpecialCalls(item, fromSymbol, col)
@@ -398,7 +423,11 @@ function extractSpecialCalls(
     // E2E Playwright calls
     if (col.e2eTracker && callee) {
       let propName = ""
-      if (callee.type === "MemberExpression" && callee.property && (callee.property as Record<string, unknown>).type === "Identifier") {
+      if (
+        callee.type === "MemberExpression" &&
+        callee.property &&
+        (callee.property as Record<string, unknown>).type === "Identifier"
+      ) {
         propName = String((callee.property as Record<string, unknown>).name)
       } else if (callee.type === "Identifier") {
         propName = String(callee.name)
@@ -411,10 +440,16 @@ function extractSpecialCalls(
         }
       } else if (propName === "route" && args[0]) {
         const arg0 = args[0] as Record<string, unknown>
-        if (arg0.type === "Literal" && typeof arg0.value === "string" && arg0.value.includes("/api/")) {
+        if (
+          arg0.type === "Literal" &&
+          typeof arg0.value === "string" &&
+          arg0.value.includes("/api/")
+        ) {
           const routePat = normalizeE2eRoutePattern(arg0.value)
           const handler = args[1]
-          const isMocked = handler ? containsIdentifier(handler, new Set(["fulfill", "abort"])) : true
+          const isMocked = handler
+            ? containsIdentifier(handler, new Set(["fulfill", "abort"]))
+            : true
           if (isMocked) col.e2eTracker.mockedApiRoutes.add(routePat)
           else col.e2eTracker.liveApiRoutes.add(routePat)
         }
@@ -422,7 +457,7 @@ function extractSpecialCalls(
         const arg0 = args[0] as Record<string, unknown> | undefined
         if (arg0?.type === "Literal" && typeof arg0.value === "string") {
           for (const m of arg0.value.matchAll(/@([a-zA-Z0-9_-]+)/g)) {
-            col.e2eTracker.tags.add(m[1].toLowerCase())
+            col.e2eTracker.tags.add(m[1]!.toLowerCase())
           }
           for (const word of arg0.value.toLowerCase().split(/[^a-z0-9]+/)) {
             if (word.length >= 3) col.e2eTracker.tags.add(word)
@@ -454,7 +489,11 @@ interface VueTemplateAnalysis {
 
 function analyzeVueTemplate(templateAst: unknown, filename: string): VueTemplateAnalysis {
   if (!templateAst) {
-    return { templateHash: "", componentTags: [], expressionIdentifiers: new Set() }
+    return {
+      templateHash: "",
+      componentTags: [],
+      expressionIdentifiers: new Set(),
+    }
   }
   const templateHash = hashVueTemplateAst(templateAst)
   const componentTags = new Set<string>()
@@ -464,13 +503,15 @@ function analyzeVueTemplate(templateAst: unknown, filename: string): VueTemplate
     const trimmed = exprText.trim()
     if (!trimmed) return
     try {
-      const parsed = parseSync(`${filename}.expr.ts`, `(${trimmed})`, { rawTransfer: true })
+      const parsed = parseSync(`${filename}.expr.ts`, `(${trimmed})`, {
+        rawTransfer: true,
+      })
       const usage: IdUsage = { valueRefs: new Set(), typeRefs: new Set() }
       collectIdentifierUsages(parsed.program, usage, false)
       for (const id of usage.valueRefs) expressionIdentifiers.add(id)
     } catch {
       for (const m of trimmed.matchAll(/\b([A-Za-z_$][\w$]*)\b/g)) {
-        expressionIdentifiers.add(m[1])
+        expressionIdentifiers.add(m[1]!)
       }
     }
   }
@@ -524,7 +565,7 @@ function extractCssImportsAndVars(cssBlocks: string[]): {
   let usesCssVars = false
   for (const block of cssBlocks) {
     for (const m of block.matchAll(/@import\s+(?:url\()?["']([^"']+)["']\)?/g)) {
-      cssImports.add(m[1])
+      cssImports.add(m[1]!)
     }
     if (/var\s*\(\s*--/.test(block)) {
       usesCssVars = true
@@ -583,7 +624,13 @@ function parseTsJsProgram(filename: string, code: string): ParsedScriptResult {
   const declaredNames = new Set<string>()
   const exportedLocalNames = new Set<string>()
 
-  const addDecl = (name: string, kind: string, node: unknown, isExported: boolean, isTypeOnly: boolean) => {
+  const addDecl = (
+    name: string,
+    kind: string,
+    node: unknown,
+    isExported: boolean,
+    isTypeOnly: boolean,
+  ) => {
     declaredNames.add(name)
     if (isExported) exportedLocalNames.add(name)
     const existing = topLevelDecls.get(name)
@@ -600,7 +647,8 @@ function parseTsJsProgram(filename: string, code: string): ParsedScriptResult {
     const t = String(decl.type)
     if (t === "FunctionDeclaration" || t === "TSDeclareFunction") {
       const id = decl.id as Record<string, unknown> | null
-      if (id?.name) addDecl(String(id.name), "function", decl, isExported, t === "TSDeclareFunction")
+      if (id?.name)
+        addDecl(String(id.name), "function", decl, isExported, t === "TSDeclareFunction")
     } else if (t === "ClassDeclaration") {
       const id = decl.id as Record<string, unknown> | null
       if (id?.name) addDecl(String(id.name), "class", decl, isExported, false)
@@ -691,7 +739,7 @@ function parseTsJsProgram(filename: string, code: string): ParsedScriptResult {
             ? "default"
             : entry.importName.kind === "NamespaceObject"
               ? "*"
-              : entry.importName.name ?? "default"
+              : (entry.importName.name ?? "default")
         const localName = entry.localName.value
         importedLocals.add(localName)
         imports.push({
@@ -719,14 +767,14 @@ function parseTsJsProgram(filename: string, code: string): ParsedScriptResult {
           : entry.importName.kind === "All"
             ? "*"
             : entry.importName.kind === "Name"
-              ? entry.importName.name ?? "*"
+              ? (entry.importName.name ?? "*")
               : "default"
       const exportName =
         entry.exportName.kind === "None"
           ? "*"
           : entry.exportName.kind === "Default"
             ? "default"
-            : entry.exportName.name ?? "default"
+            : (entry.exportName.name ?? "default")
       reexports.push({
         specifier: spec,
         importName,
@@ -774,6 +822,7 @@ export function extractFileFacts(
     cssImports: [],
     usesCssVars: false,
     hasStyleBlock: false,
+    contentRefs: [],
   }
 
   if (kind === "config" || kind === "other") {
@@ -828,6 +877,7 @@ export function extractFileFacts(
       baseFacts.parseStatus = "error"
       return baseFacts
     }
+    baseFacts.contentRefs = collectContentRefs(parsed.program, kind)
     baseFacts.hasDynamicImport = parsed.hasDynamicImport
 
     const tpl = analyzeVueTemplate(descriptor.template?.ast, relPath)
@@ -843,7 +893,8 @@ export function extractFileFacts(
       for (const n of info.nodes) collectIdentifierUsages(n, scriptUsage, info.isTypeOnly)
     }
     for (const n of parsed.sideEffectNodes) collectIdentifierUsages(n, scriptUsage, false)
-    if (parsed.defaultExportNode) collectIdentifierUsages(parsed.defaultExportNode, scriptUsage, false)
+    if (parsed.defaultExportNode)
+      collectIdentifierUsages(parsed.defaultExportNode, scriptUsage, false)
     for (const id of tpl.expressionIdentifiers) scriptUsage.valueRefs.add(id)
     for (const tag of tpl.componentTags) scriptUsage.valueRefs.add(tag)
 
@@ -857,7 +908,11 @@ export function extractFileFacts(
       staticDynImports: [],
     }
     extractSpecialCalls(
-      [...parsed.sideEffectNodes, ...[...parsed.topLevelDecls.values()].flatMap((d) => d.nodes), parsed.defaultExportNode],
+      [
+        ...parsed.sideEffectNodes,
+        ...[...parsed.topLevelDecls.values()].flatMap((d) => d.nodes),
+        parsed.defaultExportNode,
+      ],
       "default",
       col,
     )
@@ -943,7 +998,11 @@ export function extractFileFacts(
       for (const tag of tpl.componentTags) {
         if (parsed.importedLocals.has(tag)) continue
         const entry = nuxtAutoImports.get(tag)
-        if (entry && entry.filePath !== relPath && !seenAuto.has(`${entry.filePath}#${entry.exportName}`)) {
+        if (
+          entry &&
+          entry.filePath !== relPath &&
+          !seenAuto.has(`${entry.filePath}#${entry.exportName}`)
+        ) {
           seenAuto.add(`${entry.filePath}#${entry.exportName}`)
           baseFacts.autoImportRefs.push({
             fromSymbol: "default",
@@ -955,7 +1014,11 @@ export function extractFileFacts(
       for (const id of scriptUsage.valueRefs) {
         if (parsed.importedLocals.has(id) || parsed.declaredNames.has(id)) continue
         const entry = nuxtAutoImports.get(id)
-        if (entry && entry.filePath !== relPath && !seenAuto.has(`${entry.filePath}#${entry.exportName}`)) {
+        if (
+          entry &&
+          entry.filePath !== relPath &&
+          !seenAuto.has(`${entry.filePath}#${entry.exportName}`)
+        ) {
           seenAuto.add(`${entry.filePath}#${entry.exportName}`)
           baseFacts.autoImportRefs.push({
             fromSymbol: "default",
@@ -975,6 +1038,7 @@ export function extractFileFacts(
     baseFacts.parseStatus = "error"
     return baseFacts
   }
+  baseFacts.contentRefs = collectContentRefs(parsed.program, kind)
   baseFacts.hasDynamicImport = parsed.hasDynamicImport
   baseFacts.reexports = parsed.reexports
 
@@ -1058,8 +1122,7 @@ export function extractFileFacts(
   // Synthetic __module_init__ for top-level side effects & test describe/it blocks
   const initValueHash =
     parsed.sideEffectNodes.length > 0 ? hashAstValue(parsed.sideEffectNodes) : ""
-  const initTypeHash =
-    parsed.sideEffectNodes.length > 0 ? hashAstType(parsed.sideEffectNodes) : ""
+  const initTypeHash = parsed.sideEffectNodes.length > 0 ? hashAstType(parsed.sideEffectNodes) : ""
   baseFacts.symbols.push({
     name: "__module_init__",
     kind: "module_init",
@@ -1160,8 +1223,7 @@ export function extractFileFacts(
 
   // Nuxt auto-imports in composables/stores/utils AND Nitro server/utils/* auto-imports
   const isServerFile = relPath.includes("/server/") || relPath.startsWith("server/")
-  const activeAutoImports =
-    isServerFile && nitroAutoImports ? nitroAutoImports : nuxtAutoImports
+  const activeAutoImports = isServerFile && nitroAutoImports ? nitroAutoImports : nuxtAutoImports
   if (activeAutoImports) {
     const seenAuto = new Set<string>()
     for (const [symName, usage] of symbolUsage) {
@@ -1185,7 +1247,10 @@ export function extractFileFacts(
   }
 
   if (e2eTracker) {
-    for (const word of path.posix.basename(relPath, path.posix.extname(relPath)).toLowerCase().split(/[^a-z0-9]+/)) {
+    for (const word of path.posix
+      .basename(relPath, path.posix.extname(relPath))
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)) {
       if (word.length >= 3 && word !== "spec" && word !== "test") e2eTracker.tags.add(word)
     }
     baseFacts.e2eMeta = {

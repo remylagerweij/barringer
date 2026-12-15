@@ -61,13 +61,15 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tp-01-direct-validation-edit",
     category: "tp_direct",
-    description: "Direct edit to validateEmail triggers domain validation test and user store consumers",
+    description:
+      "Direct edit to validateEmail triggers domain validation test and user store consumers",
     mutations: [
       {
         path: "packages/domain/src/validation.ts",
         action: "modify",
         find: 'if (!email.includes("@")) return { valid: false, reason: "Missing @" }',
-        replace: 'if (!email.includes("@") || email.length < 5) return { valid: false, reason: "Invalid email" }',
+        replace:
+          'if (!email.includes("@") || email.length < 5) return { valid: false, reason: "Invalid email" }',
       },
     ],
     expected: {
@@ -91,7 +93,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tp-02-direct-postal-code",
     category: "tp_direct",
-    description: "Direct edit to validatePostalCode triggers validators and CheckoutPanel/CheckoutPage",
+    description:
+      "Direct edit to validatePostalCode triggers validators and CheckoutPanel/CheckoutPage",
     mutations: [
       {
         path: "packages/domain/src/validation.ts",
@@ -120,7 +123,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tp-03-deep-6-layer-pricing-chain",
     category: "tp_deep_chain",
-    description: "Deep 6+ layer chain from packages/domain/src/pricing.ts calculateQuote to CheckoutPage & api-server",
+    description:
+      "Deep 6+ layer chain from packages/domain/src/pricing.ts calculateQuote to CheckoutPage & api-server",
     mutations: [
       {
         path: "packages/domain/src/pricing.ts",
@@ -192,7 +196,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tp-05-diamond-vue-component-chain",
     category: "tp_diamond",
-    description: "Diamond dependency: VehicleSpecLeaf -> TechCard & FinanceCard -> VehicleDetailShell",
+    description:
+      "Diamond dependency: VehicleSpecLeaf -> TechCard & FinanceCard -> VehicleDetailShell",
     mutations: [
       {
         path: "packages/domain/src/formatting.ts",
@@ -227,13 +232,15 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tp-06-pinia-store-mutation",
     category: "tp_vue_sfc",
-    description: "Pinia-style store mutation in cart.ts hits cart, checkoutStore, PriceSummary, CheckoutPanel, CheckoutPage",
+    description:
+      "Pinia-style store mutation in cart.ts hits cart, checkoutStore, PriceSummary, CheckoutPanel, CheckoutPage",
     mutations: [
       {
         path: "apps/web-app/app/stores/cart.ts",
         action: "modify",
         find: "items.value.push({ vehicleId, basePriceCents, discountCents })",
-        replace: "if (basePriceCents > 0) items.value.push({ vehicleId, basePriceCents, discountCents })",
+        replace:
+          "if (basePriceCents > 0) items.value.push({ vehicleId, basePriceCents, discountCents })",
       },
     ],
     expected: {
@@ -257,13 +264,15 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tp-07-vue-script-setup-edit",
     category: "tp_vue_sfc",
-    description: "Edit inside Vue <script setup> of PriceLineItem.vue propagates to PriceSummary, CheckoutPanel, CheckoutPage",
+    description:
+      "Edit inside Vue <script setup> of PriceLineItem.vue propagates to PriceSummary, CheckoutPanel, CheckoutPage",
     mutations: [
       {
         path: "apps/web-app/app/components/PriceLineItem.vue",
         action: "modify",
         find: "const props = defineProps<{ label: string; cents: number }>()",
-        replace: "const props = defineProps<{ label: string; cents: number }>()\nconst displayCents = Math.max(0, props.cents)",
+        replace:
+          "const props = defineProps<{ label: string; cents: number }>()\nconst displayCents = Math.max(0, props.cents)",
       },
     ],
     expected: {
@@ -284,13 +293,15 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tp-08-vue-template-binding-change",
     category: "tp_vue_sfc",
-    description: "Template-only markup/binding edit in VehicleSpecLeaf.vue triggers diamond component consumers",
+    description:
+      "Template-only markup/binding edit in VehicleSpecLeaf.vue triggers diamond component consumers",
     mutations: [
       {
         path: "apps/web-app/app/components/VehicleSpecLeaf.vue",
         action: "modify",
         find: '<span class="spec-leaf">{{ formatYearBadge(props.year) }}</span>',
-        replace: '<span class="spec-leaf" data-testid="spec-year">{{ formatYearBadge(props.year) }}</span>',
+        replace:
+          '<span class="spec-leaf" data-testid="spec-year">{{ formatYearBadge(props.year) }}</span>',
       },
     ],
     expected: {
@@ -311,7 +322,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tp-09-nuxt-auto-import-ui-layer-component",
     category: "tp_nuxt_auto_import",
-    description: "Nuxt layer component UiPriceTag.vue edit triggers auto-importing pages/components in BOTH web-app and admin-portal",
+    description:
+      "Nuxt layer component UiPriceTag.vue edit triggers auto-importing pages/components in BOTH web-app and admin-portal",
     mutations: [
       {
         path: "packages/ui/src/components/UiPriceTag.vue",
@@ -344,13 +356,15 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tp-10-nuxt-auto-import-composable",
     category: "tp_nuxt_auto_import",
-    description: "Edit to usePricing.ts triggers VehicleFinanceCard.vue which uses usePricing() via Nuxt auto-import without explicit import",
+    description:
+      "Edit to usePricing.ts triggers VehicleFinanceCard.vue which uses usePricing() via Nuxt auto-import without explicit import",
     mutations: [
       {
         path: "apps/web-app/app/composables/usePricing.ts",
         action: "modify",
         find: 'return calculateQuote({ vehicleId, basePriceCents, discountCents, countryCode: "NL" })',
-        replace: 'return calculateQuote({ vehicleId, basePriceCents: Math.max(0, basePriceCents), discountCents, countryCode: "NL" })',
+        replace:
+          'return calculateQuote({ vehicleId, basePriceCents: Math.max(0, basePriceCents), discountCents, countryCode: "NL" })',
       },
     ],
     expected: {
@@ -372,7 +386,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tp-11-nuxt-auto-import-ui-filter-bar",
     category: "tp_nuxt_auto_import",
-    description: "Edit UiFilterBar.vue in packages/ui triggers web-app CatalogPage via Nuxt auto-import",
+    description:
+      "Edit UiFilterBar.vue in packages/ui triggers web-app CatalogPage via Nuxt auto-import",
     mutations: [
       {
         path: "packages/ui/src/components/UiFilterBar.vue",
@@ -416,13 +431,15 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tp-13-aliased-reexport",
     category: "tp_barrel_and_alias",
-    description: "Aliased reexport computeVatCents as computeAliasedVat preserves symbol provenance",
+    description:
+      "Aliased reexport computeVatCents as computeAliasedVat preserves symbol provenance",
     mutations: [
       {
         path: "packages/domain/src/reexport-alias.ts",
         action: "modify",
         find: 'export { computeVatCents as computeAliasedVat } from "./tax"',
-        replace: 'import { computeVatCents } from "./tax"\nexport function computeAliasedVat(v: number, c: "NL" | "BE" | "DE") { return computeVatCents(v, c) }',
+        replace:
+          'import { computeVatCents } from "./tax"\nexport function computeAliasedVat(v: number, c: "NL" | "BE" | "DE") { return computeVatCents(v, c) }',
       },
     ],
     expected: {
@@ -437,7 +454,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tp-14-private-helper-used-by-export",
     category: "tp_private_helper_and_side_effect",
-    description: "Modifying private helper formatInternalAuditNote dirties ONLY calculateMonthlyLease, NOT calculateQuote",
+    description:
+      "Modifying private helper formatInternalAuditNote dirties ONLY calculateMonthlyLease, NOT calculateQuote",
     mutations: [
       {
         path: "packages/domain/src/pricing.ts",
@@ -536,13 +554,15 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tp-18-diamond-half-mocked-unmocked-branch",
     category: "tp_mock_partial_and_spyon",
-    description: "Diamond test mocks cart.ts but imports calculateQuote directly — runtime change MUST still trigger it",
+    description:
+      "Diamond test mocks cart.ts but imports calculateQuote directly — runtime change MUST still trigger it",
     mutations: [
       {
         path: "packages/domain/src/pricing.ts",
         action: "modify",
         find: "const subtotalCents = clampNonNegative(req.basePriceCents - req.discountCents)",
-        replace: "const subtotalCents = clampNonNegative(req.basePriceCents - Math.max(0, req.discountCents))",
+        replace:
+          "const subtotalCents = clampNonNegative(req.basePriceCents - Math.max(0, req.discountCents))",
       },
     ],
     expected: {
@@ -560,7 +580,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tp-19-nitro-server-api-checkout",
     category: "tp_api_and_backend",
-    description: "Nitro server/api/checkout.post.ts edit triggers serverCheckout unit test + composable + checkout E2E",
+    description:
+      "Nitro server/api/checkout.post.ts edit triggers serverCheckout unit test + composable + checkout E2E",
     mutations: [
       {
         path: "apps/web-app/server/api/checkout.post.ts",
@@ -583,7 +604,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tp-20-nitro-server-api-vehicles",
     category: "tp_api_and_backend",
-    description: "Nitro server/api/vehicles.get.ts edit triggers serverVehicles + CatalogPage + catalog E2E",
+    description:
+      "Nitro server/api/vehicles.get.ts edit triggers serverVehicles + CatalogPage + catalog E2E",
     mutations: [
       {
         path: "apps/web-app/server/api/vehicles.get.ts",
@@ -609,7 +631,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tp-21-nitro-server-dealers-live-vs-mocked-e2e",
     category: "tp_api_and_backend",
-    description: "server/api/dealers.get.ts edit prioritizes dealers-live.spec.ts over dealers-mocked.spec.ts",
+    description:
+      "server/api/dealers.get.ts edit prioritizes dealers-live.spec.ts over dealers-mocked.spec.ts",
     mutations: [
       {
         path: "apps/web-app/server/api/dealers.get.ts",
@@ -623,14 +646,18 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
       mustNotTriggerTests: ["apps/web-app/test/unit/serverVehicles.test.ts"],
       mustTriggerRoutes: ["/api/dealers", "/dealers"],
       expectedE2eMustInclude: ["apps/web-app/tests/e2e/dealers-live.spec.ts"],
-      expectedE2eMustExclude: ["apps/web-app/tests/e2e/dealers-mocked.spec.ts", "apps/web-app/tests/e2e/faq.spec.ts"],
+      expectedE2eMustExclude: [
+        "apps/web-app/tests/e2e/dealers-mocked.spec.ts",
+        "apps/web-app/tests/e2e/faq.spec.ts",
+      ],
       failOpenScope: "none",
     },
   },
   {
     id: "tp-22-backend-contract-runtime-const",
     category: "tp_api_and_backend",
-    description: "Runtime constant DEFAULT_VEHICLE_LIMIT in @lab/contracts triggers filtersStore, serverVehicles, CatalogPage",
+    description:
+      "Runtime constant DEFAULT_VEHICLE_LIMIT in @lab/contracts triggers filtersStore, serverVehicles, CatalogPage",
     mutations: [
       {
         path: "packages/contracts/src/vehicle.ts",
@@ -654,7 +681,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tp-23-backend-api-server-service",
     category: "tp_api_and_backend",
-    description: "Backend api-server service edit triggers only api-server consumers, NOT web-app or admin-portal",
+    description:
+      "Backend api-server service edit triggers only api-server consumers, NOT web-app or admin-portal",
     mutations: [
       {
         path: "apps/api-server/src/services/dealerService.ts",
@@ -707,7 +735,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tp-25-style-only-theme-css",
     category: "tp_style_only",
-    description: "Theme CSS colour.css edit propagates style edge through theme/index.css to UI & app component tests",
+    description:
+      "Theme CSS colour.css edit propagates style edge through theme/index.css to UI & app component tests",
     mutations: [
       {
         path: "packages/theme/src/colour.css",
@@ -732,7 +761,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tp-26-admin-portal-isolated-change",
     category: "tp_direct",
-    description: "Edit inside admin-portal triggers only admin-portal tests, leaving web-app and api-server untouched",
+    description:
+      "Edit inside admin-portal triggers only admin-portal tests, leaving web-app and api-server untouched",
     mutations: [
       {
         path: "apps/admin-portal/app/composables/useAdminMetrics.ts",
@@ -760,7 +790,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tp-27-ui-toast-store-cross-feature",
     category: "tp_deep_chain",
-    description: "Shared UI toast store edit hits UiToastBanner, useNotifications, useCheckoutFlow, CheckoutPanel, CheckoutPage",
+    description:
+      "Shared UI toast store edit hits UiToastBanner, useNotifications, useCheckoutFlow, CheckoutPanel, CheckoutPage",
     mutations: [
       {
         path: "packages/ui/src/stores/toast.ts",
@@ -804,7 +835,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tp-29-ui-button-used-by-multiple-components",
     category: "tp_nuxt_auto_import",
-    description: "UiButton.vue edit triggers CheckoutPanel, AccountProfileForm, and UiButton.spec.ts",
+    description:
+      "UiButton.vue edit triggers CheckoutPanel, AccountProfileForm, and UiButton.spec.ts",
     mutations: [
       {
         path: "packages/ui/src/components/UiButton.vue",
@@ -834,7 +866,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tn-01-unused-sibling-export-in-pricing",
     category: "tn_unused_sibling_and_barrel",
-    description: "Editing unused export calculateDiscountRate in pricing.ts triggers ZERO consumers of calculateQuote",
+    description:
+      "Editing unused export calculateDiscountRate in pricing.ts triggers ZERO consumers of calculateQuote",
     mutations: [
       {
         path: "packages/domain/src/pricing.ts",
@@ -858,7 +891,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tn-02-unused-sibling-export-getTaxLabel",
     category: "tn_unused_sibling_and_barrel",
-    description: "Editing getTaxLabel triggers ONLY tax.test.ts, NOT pricing.test.ts or aliased.test.ts",
+    description:
+      "Editing getTaxLabel triggers ONLY tax.test.ts, NOT pricing.test.ts or aliased.test.ts",
     mutations: [
       {
         path: "packages/domain/src/tax.ts",
@@ -881,7 +915,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tn-03-barrel-sibling-file-barrel-b",
     category: "tn_unused_sibling_and_barrel",
-    description: "Editing barrel-b.ts re-exported via index.ts MUST NOT trigger barrel.test.ts (which imports computeAlphaScore)",
+    description:
+      "Editing barrel-b.ts re-exported via index.ts MUST NOT trigger barrel.test.ts (which imports computeAlphaScore)",
     mutations: [
       {
         path: "packages/domain/src/barrel-b.ts",
@@ -903,7 +938,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tn-04-barrel-sibling-symbol-same-file",
     category: "tn_unused_sibling_and_barrel",
-    description: "Editing computeAlphaLabel in barrel-a.ts MUST NOT trigger barrel.test.ts (imports computeAlphaScore)",
+    description:
+      "Editing computeAlphaLabel in barrel-a.ts MUST NOT trigger barrel.test.ts (imports computeAlphaScore)",
     mutations: [
       {
         path: "packages/domain/src/barrel-a.ts",
@@ -943,7 +979,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tn-06-type-only-interface-edit-contracts",
     category: "tn_type_only",
-    description: "Adding optional property to VehicleDTO interface triggers typecheck ONLY, zero runtime tests",
+    description:
+      "Adding optional property to VehicleDTO interface triggers typecheck ONLY, zero runtime tests",
     mutations: [
       {
         path: "packages/contracts/src/vehicle.ts",
@@ -972,7 +1009,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tn-07-type-only-quote-breakdown-edit",
     category: "tn_type_only",
-    description: "Adding optional field to QuoteBreakdown interface triggers typecheck ONLY, zero Vitest/Playwright runs",
+    description:
+      "Adding optional field to QuoteBreakdown interface triggers typecheck ONLY, zero Vitest/Playwright runs",
     mutations: [
       {
         path: "packages/contracts/src/pricing.ts",
@@ -998,7 +1036,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tn-08-type-annotation-refactor-in-runtime-fn",
     category: "tn_type_only",
-    description: "Changing TS type annotation / `as` cast inside calculateQuote without changing runtime JS triggers typecheck only",
+    description:
+      "Changing TS type annotation / `as` cast inside calculateQuote without changing runtime JS triggers typecheck only",
     mutations: [
       {
         path: "packages/domain/src/pricing.ts",
@@ -1022,7 +1061,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tn-09-type-only-importer-ignores-value-change",
     category: "tn_type_only",
-    description: "Runtime value edit in normalizeCountryCode must NOT trigger typeOnlyConsumer.test.ts",
+    description:
+      "Runtime value edit in normalizeCountryCode must NOT trigger typeOnlyConsumer.test.ts",
     mutations: [
       {
         path: "packages/contracts/src/pricing.ts",
@@ -1052,7 +1092,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
         path: "packages/domain/src/pricing.ts",
         action: "modify",
         find: "export function calculateQuote(req: QuoteRequest): QuoteBreakdown {",
-        replace: "export function calculateQuote(req: QuoteRequest): QuoteBreakdown {\n  const _extra = 1",
+        replace:
+          "export function calculateQuote(req: QuoteRequest): QuoteBreakdown {\n  const _extra = 1",
       },
     ],
     expected: {
@@ -1067,7 +1108,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tn-11-transitive-vi-mock-boundary",
     category: "tn_mock_boundary",
-    description: "Transitive full vi.mock('usePricing') in cart-mocked-transitive blocks tax.ts leaf edits",
+    description:
+      "Transitive full vi.mock('usePricing') in cart-mocked-transitive blocks tax.ts leaf edits",
     mutations: [
       {
         path: "packages/domain/src/tax.ts",
@@ -1094,7 +1136,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
         path: "packages/domain/src/pricing.ts",
         action: "modify",
         find: "export function calculateQuote(req: QuoteRequest): QuoteBreakdown {",
-        replace: "/** Calculates total price with VAT */\nexport function calculateQuote(req: QuoteRequest): QuoteBreakdown {\n  // keep non-negative",
+        replace:
+          "/** Calculates total price with VAT */\nexport function calculateQuote(req: QuoteRequest): QuoteBreakdown {\n  // keep non-negative",
       },
     ],
     expected: {
@@ -1110,13 +1153,15 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tn-13-formatting-only-ts",
     category: "tn_comments_and_formatting",
-    description: "Whitespace, newlines, quotes, and semicolons reformatting in TS triggers ZERO tests",
+    description:
+      "Whitespace, newlines, quotes, and semicolons reformatting in TS triggers ZERO tests",
     mutations: [
       {
         path: "packages/domain/src/formatting.ts",
         action: "modify",
         find: 'export function formatEuro(cents: number): string {\n  const euros = (cents / 100).toFixed(2)\n  return "EUR " + euros\n}',
-        replace: "export function formatEuro(\n  cents: number,\n): string {\n  const euros = (cents / 100).toFixed(2);\n  return 'EUR ' + euros;\n}",
+        replace:
+          "export function formatEuro(\n  cents: number,\n): string {\n  const euros = (cents / 100).toFixed(2);\n  return 'EUR ' + euros;\n}",
       },
     ],
     expected: {
@@ -1216,7 +1261,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tn-18-orphan-export-not-in-barrel",
     category: "tn_dead_code_and_docs",
-    description: "Editing orphanUtility (exported in dead-code.ts, not imported anywhere) triggers ZERO tests",
+    description:
+      "Editing orphanUtility (exported in dead-code.ts, not imported anywhere) triggers ZERO tests",
     mutations: [
       {
         path: "packages/domain/src/dead-code.ts",
@@ -1237,7 +1283,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tn-19-docs-readme-edit",
     category: "tn_dead_code_and_docs",
-    description: "Editing README.md or docs/architecture.md triggers ZERO tests and does NOT fail-open",
+    description:
+      "Editing README.md or docs/architecture.md triggers ZERO tests and does NOT fail-open",
     mutations: [
       {
         path: "README.md",
@@ -1264,7 +1311,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tn-20-cross-app-isolation-web-to-admin",
     category: "tn_cross_app_isolation",
-    description: "Changing web-app PromoWidget1.vue leaves admin-portal and api-server completely untouched",
+    description:
+      "Changing web-app PromoWidget1.vue leaves admin-portal and api-server completely untouched",
     mutations: [
       {
         path: "apps/web-app/app/components/PromoWidget1.vue",
@@ -1359,7 +1407,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "tn-24-diamond-half-mocked-runtime-vs-mock",
     category: "tp_diamond",
-    description: "Diamond test mocks cart.ts but directly imports calculateQuote — changing calculateQuote triggers it, changing cart.ts does NOT",
+    description:
+      "Diamond test mocks cart.ts but directly imports calculateQuote — changing calculateQuote triggers it, changing cart.ts does NOT",
     mutations: [
       {
         path: "apps/web-app/app/stores/cart.ts",
@@ -1420,7 +1469,10 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
       },
     ],
     expected: {
-      mustTriggerTests: ["apps/web-app/test/unit/cart.test.ts", "apps/admin-portal/test/unit/adminAuth.test.ts"],
+      mustTriggerTests: [
+        "apps/web-app/test/unit/cart.test.ts",
+        "apps/admin-portal/test/unit/adminAuth.test.ts",
+      ],
       mustNotTriggerTests: [],
       failOpenScope: "global",
     },
@@ -1434,11 +1486,15 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
         path: "turbo.json",
         action: "modify",
         find: '"build": {\n      "dependsOn": [\n        "^build"\n      ]\n    }',
-        replace: '"build": {\n      "dependsOn": [\n        "^build"\n      ],\n      "outputs": ["dist/**"]\n    }',
+        replace:
+          '"build": {\n      "dependsOn": [\n        "^build"\n      ],\n      "outputs": ["dist/**"]\n    }',
       },
     ],
     expected: {
-      mustTriggerTests: ["apps/web-app/test/unit/cart.test.ts", "apps/api-server/test/unit/quoteService.test.ts"],
+      mustTriggerTests: [
+        "apps/web-app/test/unit/cart.test.ts",
+        "apps/api-server/test/unit/quoteService.test.ts",
+      ],
       mustNotTriggerTests: [],
       failOpenScope: "global",
     },
@@ -1456,7 +1512,10 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
       },
     ],
     expected: {
-      mustTriggerTests: ["packages/domain/test/pricing.test.ts", "apps/admin-portal/test/unit/adminAuth.test.ts"],
+      mustTriggerTests: [
+        "packages/domain/test/pricing.test.ts",
+        "apps/admin-portal/test/unit/adminAuth.test.ts",
+      ],
       mustNotTriggerTests: [],
       failOpenScope: "global",
     },
@@ -1474,7 +1533,10 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
       },
     ],
     expected: {
-      mustTriggerTests: ["apps/web-app/test/unit/cart.test.ts", "apps/api-server/test/unit/quoteService.test.ts"],
+      mustTriggerTests: [
+        "apps/web-app/test/unit/cart.test.ts",
+        "apps/api-server/test/unit/quoteService.test.ts",
+      ],
       mustNotTriggerTests: [],
       failOpenScope: "global",
     },
@@ -1492,7 +1554,10 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
       },
     ],
     expected: {
-      mustTriggerTests: ["apps/web-app/test/unit/cart.test.ts", "apps/admin-portal/test/unit/adminAuth.test.ts"],
+      mustTriggerTests: [
+        "apps/web-app/test/unit/cart.test.ts",
+        "apps/admin-portal/test/unit/adminAuth.test.ts",
+      ],
       mustNotTriggerTests: [],
       failOpenScope: "global",
     },
@@ -1510,7 +1575,10 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
       },
     ],
     expected: {
-      mustTriggerTests: ["apps/web-app/test/unit/cart.test.ts", "apps/admin-portal/test/unit/adminAuth.test.ts"],
+      mustTriggerTests: [
+        "apps/web-app/test/unit/cart.test.ts",
+        "apps/admin-portal/test/unit/adminAuth.test.ts",
+      ],
       mustNotTriggerTests: [],
       failOpenScope: "global",
     },
@@ -1527,7 +1595,10 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
       },
     ],
     expected: {
-      mustTriggerTests: ["apps/web-app/test/unit/cart.test.ts", "apps/api-server/test/unit/quoteService.test.ts"],
+      mustTriggerTests: [
+        "apps/web-app/test/unit/cart.test.ts",
+        "apps/api-server/test/unit/quoteService.test.ts",
+      ],
       mustNotTriggerTests: [],
       failOpenScope: "global",
     },
@@ -1535,7 +1606,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "fo-09-scoped-web-app-nuxt-config",
     category: "fail_open_scoped",
-    description: "apps/web-app/nuxt.config.ts escalates web-app ONLY, NOT admin-portal or api-server",
+    description:
+      "apps/web-app/nuxt.config.ts escalates web-app ONLY, NOT admin-portal or api-server",
     mutations: [
       {
         path: "apps/web-app/nuxt.config.ts",
@@ -1570,7 +1642,10 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
       },
     ],
     expected: {
-      mustTriggerTests: ["apps/web-app/test/unit/cart.test.ts", "apps/web-app/test/unit/auth.test.ts"],
+      mustTriggerTests: [
+        "apps/web-app/test/unit/cart.test.ts",
+        "apps/web-app/test/unit/auth.test.ts",
+      ],
       mustNotTriggerTests: [
         "apps/admin-portal/test/unit/adminAuth.test.ts",
         "apps/api-server/test/unit/quoteService.test.ts",
@@ -1629,7 +1704,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "fo-13-scoped-dynamic-import-expr",
     category: "fail_open_scoped",
-    description: "Dynamic import(expr) change in apps/web-app/app/utils/loader.ts escalates web-app ONLY",
+    description:
+      "Dynamic import(expr) change in apps/web-app/app/utils/loader.ts escalates web-app ONLY",
     mutations: [
       {
         path: "apps/web-app/app/utils/loader.ts",
@@ -1651,7 +1727,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "fo-14-scoped-syntax-error-parse-fail-in-domain",
     category: "fail_open_scoped",
-    description: "Unparseable syntax error in packages/domain cascades scoped fail-open to domain AND all dependent apps",
+    description:
+      "Unparseable syntax error in packages/domain cascades scoped fail-open to domain AND all dependent apps",
     mutations: [
       {
         path: "packages/domain/src/pricing.ts",
@@ -1669,13 +1746,20 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
       ],
       mustNotTriggerTests: [],
       failOpenScope: "scoped",
-      failOpenWorkspaces: ["packages/domain", "packages/ui", "apps/web-app", "apps/admin-portal", "apps/api-server"],
+      failOpenWorkspaces: [
+        "packages/domain",
+        "packages/ui",
+        "apps/web-app",
+        "apps/admin-portal",
+        "apps/api-server",
+      ],
     },
   },
   {
     id: "fo-15-scoped-admin-portal-package-json",
     category: "fail_open_scoped",
-    description: "apps/admin-portal/package.json escalates admin-portal ONLY, leaving web-app & api-server untouched",
+    description:
+      "apps/admin-portal/package.json escalates admin-portal ONLY, leaving web-app & api-server untouched",
     mutations: [
       {
         path: "apps/admin-portal/package.json",
@@ -1706,7 +1790,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "ext-01-nitro-server-utils-auto-import",
     category: "tp_nuxt_auto_import",
-    description: "Nitro server/utils/pricingGuard.ts auto-imported into server/api/quote-check.post.ts triggers serverQuoteCheck.test.ts",
+    description:
+      "Nitro server/utils/pricingGuard.ts auto-imported into server/api/quote-check.post.ts triggers serverQuoteCheck.test.ts",
     mutations: [
       {
         path: "apps/web-app/server/utils/pricingGuard.ts",
@@ -1725,7 +1810,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "ext-02-vue-provide-inject-tp",
     category: "tp_vue_sfc",
-    description: "Changing provide('themeMode', ...) in ThemeProvider.vue triggers ThemeBadge.spec.ts via provide_inject edge",
+    description:
+      "Changing provide('themeMode', ...) in ThemeProvider.vue triggers ThemeBadge.spec.ts via provide_inject edge",
     mutations: [
       {
         path: "apps/web-app/app/components/ThemeProvider.vue",
@@ -1743,7 +1829,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "ext-03-vue-provide-inject-unrelated-key-tn",
     category: "tn_unused_sibling_and_barrel",
-    description: "Changing unrelated provide('sidebarState', ...) in SidebarProvider.vue MUST NOT trigger ThemeBadge.spec.ts",
+    description:
+      "Changing unrelated provide('sidebarState', ...) in SidebarProvider.vue MUST NOT trigger ThemeBadge.spec.ts",
     mutations: [
       {
         path: "apps/web-app/app/components/SidebarProvider.vue",
@@ -1761,7 +1848,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "ext-04-define-async-component-tp",
     category: "tp_vue_sfc",
-    description: "Editing AsyncModalBody.vue loaded via defineAsyncComponent(() => import(...)) triggers AsyncModalHost.spec.ts",
+    description:
+      "Editing AsyncModalBody.vue loaded via defineAsyncComponent(() => import(...)) triggers AsyncModalHost.spec.ts",
     mutations: [
       {
         path: "apps/web-app/app/components/AsyncModalBody.vue",
@@ -1779,7 +1867,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "ext-05-namespace-reexport-tp",
     category: "tp_barrel_and_alias",
-    description: "Editing computeVatCents triggers namespace-reexport.test.ts through export * as taxNs",
+    description:
+      "Editing computeVatCents triggers namespace-reexport.test.ts through export * as taxNs",
     mutations: [
       {
         path: "packages/domain/src/tax.ts",
@@ -1800,7 +1889,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "ext-06-circular-module-a-tp",
     category: "tp_deep_chain",
-    description: "Editing cycle-b.ts in a circular A<->B graph triggers cycle.test.ts cleanly without infinite recursion",
+    description:
+      "Editing cycle-b.ts in a circular A<->B graph triggers cycle.test.ts cleanly without infinite recursion",
     mutations: [
       {
         path: "packages/domain/src/cycle-b.ts",
@@ -1818,7 +1908,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "ext-07-cjs-require-tp",
     category: "tp_api_and_backend",
-    description: "Editing CJS helper cjsHelper.cjs loaded via require() triggers cjsAdapter.test.ts",
+    description:
+      "Editing CJS helper cjsHelper.cjs loaded via require() triggers cjsAdapter.test.ts",
     mutations: [
       {
         path: "apps/api-server/src/legacy/cjsHelper.cjs",
@@ -1836,7 +1927,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "ext-08-prisma-model-vehicle-tp",
     category: "tp_api_and_backend",
-    description: "Editing model Vehicle in schema.prisma triggers vehicleRepo.test.ts ONLY, NOT dealerRepo.test.ts",
+    description:
+      "Editing model Vehicle in schema.prisma triggers vehicleRepo.test.ts ONLY, NOT dealerRepo.test.ts",
     mutations: [
       {
         path: "packages/db/prisma/schema.prisma",
@@ -1857,7 +1949,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "ext-09-prisma-model-dealer-isolated-tn",
     category: "tn_unused_sibling_and_barrel",
-    description: "Editing model Dealer in schema.prisma triggers dealerRepo.test.ts and isolates vehicleRepo.test.ts",
+    description:
+      "Editing model Dealer in schema.prisma triggers dealerRepo.test.ts and isolates vehicleRepo.test.ts",
     mutations: [
       {
         path: "packages/db/prisma/schema.prisma",
@@ -1875,7 +1968,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "ext-10-prisma-enum-propagates-to-vehicle-tp",
     category: "tp_deep_chain",
-    description: "Editing enum VehicleStatus in schema.prisma propagates to model Vehicle -> vehicleRepo.test.ts",
+    description:
+      "Editing enum VehicleStatus in schema.prisma propagates to model Vehicle -> vehicleRepo.test.ts",
     mutations: [
       {
         path: "packages/db/prisma/schema.prisma",
@@ -1914,7 +2008,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "ext-12-prisma-datasource-scoped-fail-open",
     category: "fail_open_scoped",
-    description: "Changing datasource provider in schema.prisma triggers Tier-2 scoped fail-open on packages/db",
+    description:
+      "Changing datasource provider in schema.prisma triggers Tier-2 scoped fail-open on packages/db",
     mutations: [
       {
         path: "packages/db/prisma/schema.prisma",
@@ -1936,7 +2031,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "ext-13-nuxt-plugin-scoped-fail-open",
     category: "fail_open_scoped",
-    description: "Editing Nuxt plugin apps/web-app/app/plugins/analytics.ts triggers scoped fail-open on web-app ONLY",
+    description:
+      "Editing Nuxt plugin apps/web-app/app/plugins/analytics.ts triggers scoped fail-open on web-app ONLY",
     mutations: [
       {
         path: "apps/web-app/app/plugins/analytics.ts",
@@ -1961,7 +2057,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "ext-14-dynamic-coverage-overlay-tp",
     category: "tp_direct",
-    description: "Ingested dynamic coverage overlay triggers dynamic-registry.test.ts when dynamic-registry.ts runtime code changes",
+    description:
+      "Ingested dynamic coverage overlay triggers dynamic-registry.test.ts when dynamic-registry.ts runtime code changes",
     preCoverage: [
       {
         testFile: "packages/domain/test/dynamic-registry.test.ts",
@@ -1985,7 +2082,8 @@ export const ORACLE_SCENARIOS: OracleScenario[] = [
   {
     id: "ext-15-dynamic-coverage-comment-only-tn",
     category: "tn_comments_and_formatting",
-    description: "Even WITH dynamic coverage ingested, a comment-only edit in dynamic-registry.ts MUST NOT trigger tests",
+    description:
+      "Even WITH dynamic coverage ingested, a comment-only edit in dynamic-registry.ts MUST NOT trigger tests",
     preCoverage: [
       {
         testFile: "packages/domain/test/dynamic-registry.test.ts",

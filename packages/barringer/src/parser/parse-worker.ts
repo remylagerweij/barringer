@@ -51,4 +51,3 @@ parentPort?.on("message", (items: ParseWorkItem[]) => {
   }
   parentPort?.postMessage(results)
 })
-

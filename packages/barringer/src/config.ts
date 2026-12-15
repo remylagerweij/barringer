@@ -77,12 +77,9 @@ export const DEFAULT_CONFIG: BlastRadiusConfig = {
   ],
   e2eMustRunThreshold: 0.65,
   e2eHighThreshold: 0.35,
-  testUnitPatterns: [/\.test\.(ts|js|mts|mjs|cts|cjs)$/, /\/test\/unit\//],
-  testComponentPatterns: [
-    /(?<!\/e2e\/.*)\.spec\.(ts|js|mts|mjs)$/,
-    /\/test\/component\//,
-  ],
-  testE2ePatterns: [/\/tests?\/e2e\/.*\.(spec|test)\.(ts|js|mts|mjs)$/],
+  testUnitPatterns: [/\.test\.(ts|tsx|js|jsx|mts|mjs|cts|cjs)$/, /\/test\/unit\//],
+  testComponentPatterns: [/(?<!\/e2e\/.*)\.spec\.(ts|tsx|js|jsx|mts|mjs)$/, /\/test\/component\//],
+  testE2ePatterns: [/\/tests?\/e2e\/.*\.(spec|test)\.(ts|tsx|js|jsx|mts|mjs)$/],
 }
 
 export async function loadConfig(
@@ -111,7 +108,10 @@ export async function loadConfig(
       ? raw.scopedWorkspaceRules
           .filter(
             (r): r is { pattern: string; workspaces: string[] } =>
-              Boolean(r) && typeof r === "object" && typeof (r as Record<string, unknown>).pattern === "string" && Array.isArray((r as Record<string, unknown>).workspaces),
+              Boolean(r) &&
+              typeof r === "object" &&
+              typeof (r as Record<string, unknown>).pattern === "string" &&
+              Array.isArray((r as Record<string, unknown>).workspaces),
           )
           .map((r) => ({ pattern: new RegExp(r.pattern), workspaces: r.workspaces.map(String) }))
       : DEFAULT_CONFIG.scopedWorkspaceRules
@@ -139,7 +139,9 @@ export async function loadConfig(
           ? raw.e2eMustRunThreshold
           : DEFAULT_CONFIG.e2eMustRunThreshold,
       e2eHighThreshold:
-        typeof raw.e2eHighThreshold === "number" ? raw.e2eHighThreshold : DEFAULT_CONFIG.e2eHighThreshold,
+        typeof raw.e2eHighThreshold === "number"
+          ? raw.e2eHighThreshold
+          : DEFAULT_CONFIG.e2eHighThreshold,
     }
   } catch {
     return DEFAULT_CONFIG

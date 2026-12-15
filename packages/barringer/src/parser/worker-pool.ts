@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -14,10 +14,20 @@ function resolveWorkerScript(): string | null {
   const here = path.dirname(fileURLToPath(import.meta.url))
   const directJs = path.join(here, "parse-worker.js")
   if (existsSync(directJs)) return directJs
-  // When running from src/ via tsx, look for compiled dist/parser/parse-worker.js
+  // From src/ via tsx the worker is the compiled dist copy; a dist older than src parses with stale code.
   const distJs = path.resolve(here, "../../dist/parser/parse-worker.js")
-  if (existsSync(distJs)) return distJs
+  if (existsSync(distJs) && statSync(distJs).mtimeMs >= newestMtime(path.resolve(here, "..")))
+    return distJs
   return null
+}
+
+function newestMtime(dir: string): number {
+  let newest = 0
+  for (const entry of readdirSync(dir, { withFileTypes: true, recursive: true })) {
+    if (!entry.isFile() || !entry.name.endsWith(".ts")) continue
+    newest = Math.max(newest, statSync(path.join(entry.parentPath, entry.name)).mtimeMs)
+  }
+  return newest
 }
 
 export function parseFilesSync(
@@ -56,7 +66,8 @@ export async function parseFilesParallel(
     return parseFilesSync(items, nuxtAutoImports, nitroAutoImports)
   }
 
-  const cpuCount = typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length
+  const cpuCount =
+    typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length
   const workerCount = Math.min(Math.max(2, cpuCount - 1), 6, Math.ceil(items.length / 120))
   if (workerCount <= 1) {
     return parseFilesSync(items, nuxtAutoImports, nitroAutoImports)
@@ -95,4 +106,3 @@ export async function parseFilesParallel(
   const batches = await Promise.all(tasks)
   return batches.flat()
 }
-

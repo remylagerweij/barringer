@@ -37,7 +37,10 @@ async function main() {
     }
     process.exitCode = 1
   } else {
-    console.log("\nSample explain (deterministic):", JSON.stringify(report.sampleExplains.deterministic, null, 2))
+    console.log(
+      "\nSample explain (deterministic):",
+      JSON.stringify(report.sampleExplains.deterministic, null, 2),
+    )
     console.log("\nSample explain (E2E GBDT):", JSON.stringify(report.sampleExplains.e2e, null, 2))
   }
 }

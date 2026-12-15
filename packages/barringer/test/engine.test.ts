@@ -46,12 +46,16 @@ describe("Canonical Tri-Channel AST Hashing", () => {
     expect(hashAstValue(pa.program)).toBe(hashAstValue(pb.program))
     expect(hashAstType(pa.program)).not.toBe(hashAstType(pb.program))
 
-    const big = parseSync("big.ts", `export const x = 42n; export const re = /foo/gi`, { rawTransfer: true })
+    const big = parseSync("big.ts", `export const x = 42n; export const re = /foo/gi`, {
+      rawTransfer: true,
+    })
     expect(hashAstValue(big.program)).toHaveLength(16)
   })
 
   it("ignores Vue template HTML comments and CSS comments", () => {
-    const sfc1 = parseSfc(`<template><div><span>Hi</span></div></template><style>.a { color: red; }</style>`)
+    const sfc1 = parseSfc(
+      `<template><div><span>Hi</span></div></template><style>.a { color: red; }</style>`,
+    )
     const sfc2 = parseSfc(
       `<template><!-- ignored --><div><span>Hi</span></div></template><style>/* comment */\n.a {\n  color: red;\n}</style>`,
     )
@@ -177,10 +181,7 @@ describe("End-to-End Incremental Build, Analyze, Explain & Train", () => {
         path.join(repo, "packages/core/src/math.ts"),
         `export function add(a: number, b: number) { return a + b }\nexport function sub(a: number, b: number) { return a - b }\n`,
       )
-      writeFileSync(
-        path.join(repo, "packages/core/src/index.ts"),
-        `export * from "./math"\n`,
-      )
+      writeFileSync(path.join(repo, "packages/core/src/index.ts"), `export * from "./math"\n`)
       writeFileSync(
         path.join(repo, "packages/core/test/add.test.ts"),
         `import { add } from "../src/index"\nconsole.log(add(1, 2))\n`,
@@ -270,7 +271,9 @@ describe("Extended Coverage: Prisma, Provide/Inject, Dynamic Coverage, CI Teleme
     const injFacts = extractFileFacts("Consumer.vue", injVue, "vue")
     expect(injFacts.provideInjectRefs).toEqual([{ fromSymbol: "default", key: "themeMode" }])
     expect(injFacts.hasDynamicImport).toBe(false)
-    expect(injFacts.imports.some((i) => i.specifier === "./AsyncBody.vue" && !i.isSideEffectOnly)).toBe(true)
+    expect(
+      injFacts.imports.some((i) => i.specifier === "./AsyncBody.vue" && !i.isSideEffectOnly),
+    ).toBe(true)
 
     const repoCode = `
       const helper = require("./helper")
@@ -279,8 +282,14 @@ describe("Extended Coverage: Prisma, Provide/Inject, Dynamic Coverage, CI Teleme
       }
     `
     const repoFacts = extractFileFacts("repo.ts", repoCode, "source")
-    expect(repoFacts.prismaModelRefs).toEqual([{ fromSymbol: "loadVehicles", modelName: "Vehicle" }])
-    expect(repoFacts.imports.some((i) => i.specifier === "./helper" && i.usedBySymbols.includes("helper"))).toBe(true)
+    expect(repoFacts.prismaModelRefs).toEqual([
+      { fromSymbol: "loadVehicles", modelName: "Vehicle" },
+    ])
+    expect(
+      repoFacts.imports.some(
+        (i) => i.specifier === "./helper" && i.usedBySymbols.includes("helper"),
+      ),
+    ).toBe(true)
     expect(repoFacts.intraEdges).toContainEqual({ fromSymbol: "loadVehicles", toSymbol: "helper" })
   })
 
@@ -289,10 +298,22 @@ describe("Extended Coverage: Prisma, Provide/Inject, Dynamic Coverage, CI Teleme
     try {
       mkdirSync(path.join(repo, "packages/core/src"), { recursive: true })
       mkdirSync(path.join(repo, "packages/core/test"), { recursive: true })
-      writeFileSync(path.join(repo, "package.json"), JSON.stringify({ name: "cov", private: true, workspaces: ["packages/*"] }))
-      writeFileSync(path.join(repo, "packages/core/package.json"), JSON.stringify({ name: "@cov/core" }))
-      writeFileSync(path.join(repo, "packages/core/src/registry.ts"), `export function dispatch(k: string) { return k === "a" ? 1 : 2 }\n`)
-      writeFileSync(path.join(repo, "packages/core/test/registry.test.ts"), `describe("reg", () => { it("ok", () => expect(1).toBe(1)) })\n`)
+      writeFileSync(
+        path.join(repo, "package.json"),
+        JSON.stringify({ name: "cov", private: true, workspaces: ["packages/*"] }),
+      )
+      writeFileSync(
+        path.join(repo, "packages/core/package.json"),
+        JSON.stringify({ name: "@cov/core" }),
+      )
+      writeFileSync(
+        path.join(repo, "packages/core/src/registry.ts"),
+        `export function dispatch(k: string) { return k === "a" ? 1 : 2 }\n`,
+      )
+      writeFileSync(
+        path.join(repo, "packages/core/test/registry.test.ts"),
+        `describe("reg", () => { it("ok", () => expect(1).toBe(1)) })\n`,
+      )
 
       execFileSync("git", ["init"], { cwd: repo })
       execFileSync("git", ["config", "user.email", "t@e.com"], { cwd: repo })
@@ -303,13 +324,24 @@ describe("Extended Coverage: Prisma, Provide/Inject, Dynamic Coverage, CI Teleme
       await buildGraph(repo)
 
       // Before dynamic coverage: registry.test.ts has no static import edge to registry.ts
-      writeFileSync(path.join(repo, "packages/core/src/registry.ts"), `export function dispatch(k: string) { return k === "a" ? 10 : 2 }\n`)
+      writeFileSync(
+        path.join(repo, "packages/core/src/registry.ts"),
+        `export function dispatch(k: string) { return k === "a" ? 10 : 2 }\n`,
+      )
       const beforeCov = await analyzeBlastRadius(repo)
       expect(beforeCov.impacted.unitTests).toEqual([])
 
       // Ingest dynamic V8 coverage overlay mapping registry.test.ts -> registry.ts
       const covPath = path.join(repo, ".cov.json")
-      writeFileSync(covPath, JSON.stringify([{ testFile: "packages/core/test/registry.test.ts", coveredFiles: ["packages/core/src/registry.ts"] }]))
+      writeFileSync(
+        covPath,
+        JSON.stringify([
+          {
+            testFile: "packages/core/test/registry.test.ts",
+            coveredFiles: ["packages/core/src/registry.ts"],
+          },
+        ]),
+      )
       const ingRes = await ingestCoverage(repo, covPath)
       expect(ingRes.edgesIngested).toBe(1)
 
@@ -321,7 +353,10 @@ describe("Extended Coverage: Prisma, Provide/Inject, Dynamic Coverage, CI Teleme
       // Record CI results and roundtrip JSONL history
       const resultsFile = path.join(repo, ".ci-res.json")
       const histFile = path.join(repo, ".history.jsonl")
-      writeFileSync(resultsFile, JSON.stringify([{ spec: "apps/web/e2e/home.spec.ts", failed: true }]))
+      writeFileSync(
+        resultsFile,
+        JSON.stringify([{ spec: "apps/web/e2e/home.spec.ts", failed: true }]),
+      )
       const rec = await recordCiResults(repo, { resultsFile, appendJsonlPath: histFile })
       expect(rec.pairsRecorded).toBeGreaterThanOrEqual(1)
       const exported = await exportCoFailureHistory(repo, path.join(repo, ".exp.jsonl"))
@@ -344,7 +379,7 @@ describe("Extended Coverage: Prisma, Provide/Inject, Dynamic Coverage, CI Teleme
       }
       const out = await parseFilesParallel(items, new Map(), new Map())
       expect(out.length).toBe(280)
-      expect(out[0].facts.symbols.some((s) => s.name === "fn0")).toBe(true)
+      expect(out[0]!.facts.symbols.some((s) => s.name === "fn0")).toBe(true)
     } finally {
       rmSync(tmp, { recursive: true, force: true })
     }

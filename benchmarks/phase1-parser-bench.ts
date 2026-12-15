@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite"
 import { parseSync } from "oxc-parser"
 import { ResolverFactory } from "oxc-resolver"
 import { parse as parseSfc } from "@vue/compiler-sfc"
-import ts from "typescript"
+import ts from "typescript-js-api"
 
 function generateSampleTs(index: number): string {
   return `
@@ -90,10 +90,10 @@ function benchParsing() {
 
   // Warmup
   for (let i = 0; i < 20; i++) {
-    parseSync(tsSources[i].name, tsSources[i].code)
-    parseSync(tsSources[i].name, tsSources[i].code, { rawTransfer: true })
-    ts.createSourceFile(tsSources[i].name, tsSources[i].code, ts.ScriptTarget.ESNext, true)
-    parseSfc(vueSources[i].code, { filename: vueSources[i].name })
+    parseSync(tsSources[i]!.name, tsSources[i]!.code)
+    parseSync(tsSources[i]!.name, tsSources[i]!.code, { rawTransfer: true })
+    ts.createSourceFile(tsSources[i]!.name, tsSources[i]!.code, ts.ScriptTarget.ESNext, true)
+    parseSfc(vueSources[i]!.code, { filename: vueSources[i]!.name })
   }
 
   // oxc-parser (JSON transfer)
@@ -139,10 +139,10 @@ function benchParsing() {
     totalKB: +(totalBytes / 1024).toFixed(1),
     oxcMs: +oxcMs.toFixed(2),
     oxcFilesPerSec: Math.round((N / oxcMs) * 1000),
-    oxcMbPerSec: +((totalBytes / (1024 * 1024)) / (oxcMs / 1000)).toFixed(2),
+    oxcMbPerSec: +(totalBytes / (1024 * 1024) / (oxcMs / 1000)).toFixed(2),
     oxcRawMs: +oxcRawMs.toFixed(2),
     oxcRawFilesPerSec: Math.round((N / oxcRawMs) * 1000),
-    oxcRawMbPerSec: +((totalBytes / (1024 * 1024)) / (oxcRawMs / 1000)).toFixed(2),
+    oxcRawMbPerSec: +(totalBytes / (1024 * 1024) / (oxcRawMs / 1000)).toFixed(2),
     tsMs: +tsMs.toFixed(2),
     tsFilesPerSec: Math.round((N / tsMs) * 1000),
     speedupVsTs: +(tsMs / oxcRawMs).toFixed(2),
@@ -274,14 +274,14 @@ function benchStorageAndCsr(tmpDir: string) {
     kind: number
   }>
   const counts = new Uint32Array(NODES + 1)
-  for (const r of rows) counts[r.dst]++
+  for (const r of rows) counts[r.dst]!++
   const offsets = new Uint32Array(NODES + 2)
-  for (let i = 1; i <= NODES; i++) offsets[i + 1] = offsets[i] + counts[i]
+  for (let i = 1; i <= NODES; i++) offsets[i + 1] = offsets[i]! + counts[i]!
   const targets = new Uint32Array(rows.length)
   const kinds = new Uint8Array(rows.length)
   const cursor = new Uint32Array(offsets)
   for (const r of rows) {
-    const pos = cursor[r.dst]++
+    const pos = cursor[r.dst]!++
     targets[pos] = r.src
     kinds[pos] = r.kind
   }
@@ -304,7 +304,6 @@ function benchStorageAndCsr(tmpDir: string) {
   const n = raw.readUInt32LE(0)
   const e = raw.readUInt32LE(4)
   const offByteLen = (n + 2) * 4
-  const tgtByteLen = e * 4
   const loadedOffsets = new Uint32Array(raw.buffer, raw.byteOffset + 8, n + 2)
   const loadedTargets = new Uint32Array(raw.buffer, raw.byteOffset + 8 + offByteLen, e)
   const loadMs = performance.now() - tLoad
@@ -320,11 +319,11 @@ function benchStorageAndCsr(tmpDir: string) {
     visited[seed] = 1
     queue[tail++] = seed
     while (head < tail) {
-      const curr = queue[head++]
-      const start = loadedOffsets[curr]
-      const end = loadedOffsets[curr + 1]
+      const curr = queue[head++]!
+      const start = loadedOffsets[curr]!
+      const end = loadedOffsets[curr + 1]!
       for (let idx = start; idx < end; idx++) {
-        const nxt = loadedTargets[idx]
+        const nxt = loadedTargets[idx]!
         if (!visited[nxt]) {
           visited[nxt] = 1
           queue[tail++] = nxt
