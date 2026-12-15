@@ -47,11 +47,7 @@ export class GbdtClassifier {
     this.model = model
   }
 
-  static train(
-    X: number[][],
-    y: number[],
-    options: GbdtTrainOptions,
-  ): GbdtClassifier {
+  static train(X: number[][], y: number[], options: GbdtTrainOptions): GbdtClassifier {
     const n = X.length
     if (n === 0 || n !== y.length) {
       throw new Error("Invalid training dataset")
@@ -77,8 +73,8 @@ export class GbdtClassifier {
       const grad = new Float64Array(n)
       const hess = new Float64Array(n)
       for (let i = 0; i < n; i++) {
-        const p = sigmoid(rawPreds[i])
-        grad[i] = y[i] - p
+        const p = sigmoid(rawPreds[i]!)
+        grad[i] = y[i]! - p
         hess[i] = Math.max(1e-6, p * (1 - p))
       }
 
@@ -97,7 +93,7 @@ export class GbdtClassifier {
       trees.push(tree)
 
       for (let i = 0; i < n; i++) {
-        rawPreds[i] += learningRate * evalTreeValue(tree, X[i])
+        rawPreds[i] = rawPreds[i]! + learningRate * evalTreeValue(tree, X[i]!)
       }
     }
 
@@ -120,9 +116,9 @@ export class GbdtClassifier {
       effectiveBase += this.model.learningRate * tree.value
       let node = tree
       while (!node.isLeaf && node.featureIndex !== undefined && node.threshold !== undefined) {
-        const next = features[node.featureIndex] <= node.threshold ? node.left! : node.right!
+        const next = features[node.featureIndex]! <= node.threshold ? node.left! : node.right!
         const delta = this.model.learningRate * (next.value - node.value)
-        const fname = this.model.featureNames[node.featureIndex]
+        const fname = this.model.featureNames[node.featureIndex] ?? `f${node.featureIndex}`
         contributions[fname] = (contributions[fname] ?? 0) + delta
         node = next
       }
@@ -145,7 +141,7 @@ export class GbdtClassifier {
 function evalTreeValue(node: GbdtTreeNode, row: number[]): number {
   let curr = node
   while (!curr.isLeaf && curr.featureIndex !== undefined && curr.threshold !== undefined) {
-    curr = row[curr.featureIndex] <= curr.threshold ? curr.left! : curr.right!
+    curr = row[curr.featureIndex]! <= curr.threshold ? curr.left! : curr.right!
   }
   return curr.value
 }
@@ -164,8 +160,8 @@ function buildTree(
   let sumG = 0
   let sumH = 0
   for (const idx of indices) {
-    sumG += grad[idx]
-    sumH += hess[idx]
+    sumG += grad[idx]!
+    sumH += hess[idx]!
   }
   const nodeWeight = sumG / (sumH + l2Lambda)
 
@@ -181,17 +177,17 @@ function buildTree(
   let bestRight: number[] = []
 
   for (let f = 0; f < numFeatures; f++) {
-    const sorted = [...indices].sort((a, b) => X[a][f] - X[b][f])
+    const sorted = [...indices].sort((a, b) => X[a]![f]! - X[b]![f]!)
     let leftG = 0
     let leftH = 0
 
     for (let i = 0; i < sorted.length - 1; i++) {
-      const idx = sorted[i]
-      leftG += grad[idx]
-      leftH += hess[idx]
+      const idx = sorted[i]!
+      leftG += grad[idx]!
+      leftH += hess[idx]!
 
-      const valCurr = X[idx][f]
-      const valNext = X[sorted[i + 1]][f]
+      const valCurr = X[idx]![f]!
+      const valNext = X[sorted[i + 1]!]![f]!
       if (valCurr === valNext) continue
 
       const leftCount = i + 1

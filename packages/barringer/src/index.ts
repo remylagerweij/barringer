@@ -2,7 +2,7 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs
 import path from "node:path"
 import { performance } from "node:perf_hooks"
 import { loadConfig } from "./config.js"
-import { getChangedFiles } from "./git/diff.js"
+import { getChangedFiles, resolveCommit } from "./git/diff.js"
 import { GraphStore } from "./graph/store.js"
 import { E2eScorer, matchRoutePattern } from "./ml/e2e-scorer.js"
 import type { BlastRadiusConfig, E2EFeatureVector } from "./types.js"
@@ -57,9 +57,21 @@ export async function buildGraph(
     })
     const csr = store.loadOrBuildCsr()
     E2eScorer.loadOrCreate(dbDir)
-    const symCount = (store.db.prepare("SELECT COUNT(*) AS c FROM symbols").get() as { c: number }).c
-    const routesCount = (store.db.prepare("SELECT COUNT(*) AS c FROM routes").get() as { c: number }).c
-    const e2eCount = (store.db.prepare("SELECT COUNT(*) AS c FROM e2e_specs").get() as { c: number }).c
+    const symCount = (
+      store.db.prepare("SELECT COUNT(*) AS c FROM symbols").get() as {
+        c: number
+      }
+    ).c
+    const routesCount = (
+      store.db.prepare("SELECT COUNT(*) AS c FROM routes").get() as {
+        c: number
+      }
+    ).c
+    const e2eCount = (
+      store.db.prepare("SELECT COUNT(*) AS c FROM e2e_specs").get() as {
+        c: number
+      }
+    ).c
     return {
       dbDir,
       filesScanned: topology.files.length,
@@ -94,18 +106,42 @@ export async function syncGraph(
   const store = new GraphStore(dbDir)
   try {
     let hintChangedPaths: string[] | undefined
-    if (options?.gitHint && store.getGeneration() > 0) {
+    const graphHead = store.getGraphHead()
+    if (
+      options?.gitHint &&
+      store.getGeneration() > 0 &&
+      graphHead &&
+      resolveCommit(absRoot, graphHead)
+    ) {
+      // The hint must span everything since the commit the graph was synced at, not just the
+      // working tree: a cache restored from an older commit is otherwise never refreshed.
       try {
-        hintChangedPaths = getChangedFiles(absRoot).changes.map((c) => c.relPath)
+        hintChangedPaths = getChangedFiles(absRoot, {
+          baseRef: graphHead,
+        }).changes.map((c) => c.relPath)
       } catch {
         hintChangedPaths = undefined
       }
     }
-    const syncRes = await store.syncTopologyAsync(topology, { hintChangedPaths })
+    const syncRes = await store.syncTopologyAsync(topology, {
+      hintChangedPaths,
+    })
     const csr = store.loadOrBuildCsr()
-    const symCount = (store.db.prepare("SELECT COUNT(*) AS c FROM symbols").get() as { c: number }).c
-    const routesCount = (store.db.prepare("SELECT COUNT(*) AS c FROM routes").get() as { c: number }).c
-    const e2eCount = (store.db.prepare("SELECT COUNT(*) AS c FROM e2e_specs").get() as { c: number }).c
+    const symCount = (
+      store.db.prepare("SELECT COUNT(*) AS c FROM symbols").get() as {
+        c: number
+      }
+    ).c
+    const routesCount = (
+      store.db.prepare("SELECT COUNT(*) AS c FROM routes").get() as {
+        c: number
+      }
+    ).c
+    const e2eCount = (
+      store.db.prepare("SELECT COUNT(*) AS c FROM e2e_specs").get() as {
+        c: number
+      }
+    ).c
     return {
       dbDir,
       filesScanned: topology.files.length,
@@ -140,7 +176,9 @@ export async function trainE2eModel(
   try {
     const samples: Array<{ features: E2EFeatureVector; label: 0 | 1 }> = []
     if (options?.historyFile && existsSync(options.historyFile)) {
-      const records = JSON.parse(readFileSync(options.historyFile, "utf8")) as TrainingSampleRecord[]
+      const records = JSON.parse(
+        readFileSync(options.historyFile, "utf8"),
+      ) as TrainingSampleRecord[]
       for (const rec of records) {
         for (const ch of rec.changedFiles) {
           store.recordCoFailure(ch, rec.e2eSpec, rec.failed)
@@ -184,7 +222,9 @@ export async function trainE2eModel(
           minGraphDistance: routeHit ? 1 : 0.2,
           impactedPublicSymbolCount: 0.2,
           impactedStoreCount: row.changed_path.includes("/stores/") ? 0.25 : 0,
-          impactedSharedLayoutOrMiddleware: /\/(layouts|middleware)\//.test(row.changed_path) ? 1 : 0,
+          impactedSharedLayoutOrMiddleware: /\/(layouts|middleware)\//.test(row.changed_path)
+            ? 1
+            : 0,
           impactedComponentCount: row.changed_path.endsWith(".vue") ? 0.2 : 0,
           styleOnlyChange: 0,
           tagDomainOverlap: 0.2,
@@ -213,7 +253,11 @@ export async function ingestCoverage(
   const absRoot = path.resolve(repoRoot)
   const dbDir = options?.dbDir ? path.resolve(options.dbDir) : path.join(absRoot, ".barringer")
   const raw = JSON.parse(readFileSync(path.resolve(coverageFilePath), "utf8")) as unknown
-  const entries: Array<{ testFile: string; targetFile: string; source?: string }> = []
+  const entries: Array<{
+    testFile: string
+    targetFile: string
+    source?: string
+  }> = []
 
   const normalizeRel = (p: string) => {
     const posix = toPosix(p)
@@ -225,20 +269,33 @@ export async function ingestCoverage(
   }
 
   if (Array.isArray(raw)) {
-    for (const item of raw as Array<{ testFile: string; coveredFiles: string[] }>) {
+    for (const item of raw as Array<{
+      testFile: string
+      coveredFiles: string[]
+    }>) {
       const tf = normalizeRel(item.testFile)
       for (const cf of item.coveredFiles ?? []) {
-        entries.push({ testFile: tf, targetFile: normalizeRel(cf), source: options?.source ?? "coverage" })
+        entries.push({
+          testFile: tf,
+          targetFile: normalizeRel(cf),
+          source: options?.source ?? "coverage",
+        })
       }
     }
   } else if (raw && typeof raw === "object") {
-    for (const [testKey, fileMap] of Object.entries(raw as Record<string, Record<string, { s?: Record<string, number> }>>)) {
+    for (const [testKey, fileMap] of Object.entries(
+      raw as Record<string, Record<string, { s?: Record<string, number> }>>,
+    )) {
       const tf = normalizeRel(testKey)
       if (!fileMap || typeof fileMap !== "object") continue
       for (const [targetKey, cov] of Object.entries(fileMap)) {
         const counts = cov?.s ? Object.values(cov.s) : [1]
         if (counts.some((c) => c > 0)) {
-          entries.push({ testFile: tf, targetFile: normalizeRel(targetKey), source: options?.source ?? "v8_istanbul" })
+          entries.push({
+            testFile: tf,
+            targetFile: normalizeRel(targetKey),
+            source: options?.source ?? "v8_istanbul",
+          })
         }
       }
     }
@@ -270,8 +327,13 @@ export async function recordCiResults(
 ): Promise<{ pairsRecorded: number; changedFilesCount: number }> {
   const absRoot = path.resolve(repoRoot)
   const dbDir = options.dbDir ? path.resolve(options.dbDir) : path.join(absRoot, ".barringer")
-  const results = JSON.parse(readFileSync(path.resolve(options.resultsFile), "utf8")) as CiRunResultEntry[]
-  const diff = getChangedFiles(absRoot, { baseRef: options.baseRef, headRef: options.headRef })
+  const results = JSON.parse(
+    readFileSync(path.resolve(options.resultsFile), "utf8"),
+  ) as CiRunResultEntry[]
+  const diff = getChangedFiles(absRoot, {
+    baseRef: options.baseRef,
+    headRef: options.headRef,
+  })
   const changedFiles = diff.changes.map((c) => c.relPath)
 
   const store = new GraphStore(dbDir)
@@ -316,7 +378,9 @@ export async function exportCoFailureHistory(
   const store = new GraphStore(dbDir)
   try {
     const rows = store.db
-      .prepare("SELECT changed_path, e2e_spec_path, fail_count, total_runs, last_seen_ts FROM co_failures")
+      .prepare(
+        "SELECT changed_path, e2e_spec_path, fail_count, total_runs, last_seen_ts FROM co_failures",
+      )
       .all() as Array<Record<string, unknown>>
     const lines = rows.map((r) => JSON.stringify(r)).join("\n")
     writeFileSync(path.resolve(outPath), lines ? lines + "\n" : "", "utf8")

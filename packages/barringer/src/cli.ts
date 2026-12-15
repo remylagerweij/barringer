@@ -23,7 +23,7 @@ function parseArgs(argv: string[]): {
   const flags: Record<string, string | boolean> = {}
 
   for (let i = command === "--help" ? 0 : 1; i < args.length; i++) {
-    const a = args[i]
+    const a = args[i]!
     if (a.startsWith("--")) {
       const eq = a.indexOf("=")
       if (eq !== -1) {
@@ -120,14 +120,22 @@ async function main() {
       return
     }
 
-    console.log(`Changed files (${res.changedFiles.length}): ${res.changedFiles.join(", ") || "(none)"}`)
-    console.log(`Fail-open: ${res.failOpen.scope}${res.failOpen.escalatedWorkspaces.length ? ` [${res.failOpen.escalatedWorkspaces.join(", ")}]` : ""}`)
+    console.log(
+      `Changed files (${res.changedFiles.length}): ${res.changedFiles.join(", ") || "(none)"}`,
+    )
+    console.log(
+      `Fail-open: ${res.failOpen.scope}${res.failOpen.escalatedWorkspaces.length ? ` [${res.failOpen.escalatedWorkspaces.join(", ")}]` : ""}`,
+    )
     console.log(`Unit tests (${res.impacted.unitTests.length}):`)
     for (const t of res.impacted.unitTests) console.log(`  - ${t}`)
     console.log(`Component tests (${res.impacted.componentTests.length}):`)
     for (const t of res.impacted.componentTests) console.log(`  - ${t}`)
-    console.log(`Routes (${res.impacted.routes.length}): ${res.impacted.routes.join(", ") || "(none)"}`)
-    console.log(`Typecheck workspaces (${res.impacted.typecheckWorkspaces.length}): ${res.impacted.typecheckWorkspaces.join(", ") || "(none)"}`)
+    console.log(
+      `Routes (${res.impacted.routes.length}): ${res.impacted.routes.join(", ") || "(none)"}`,
+    )
+    console.log(
+      `Typecheck workspaces (${res.impacted.typecheckWorkspaces.length}): ${res.impacted.typecheckWorkspaces.join(", ") || "(none)"}`,
+    )
     const prioE2e = res.e2e.filter((e) => e.tier !== "low-priority")
     console.log(`E2E prioritized (${prioE2e.length}/${res.e2e.length}):`)
     for (const e of prioE2e) {
@@ -169,7 +177,9 @@ async function main() {
     if (exp.chain.length > 0) {
       console.log("Provenance chain:")
       for (const hop of exp.chain) {
-        console.log(`  ${hop.fromFile}#${hop.fromSymbol} --[${hop.edgeKind}]--> ${hop.toFile}#${hop.toSymbol}`)
+        console.log(
+          `  ${hop.fromFile}#${hop.fromSymbol} --[${hop.edgeKind}]--> ${hop.toFile}#${hop.toSymbol}`,
+        )
       }
     }
     if (exp.e2eScore) {
@@ -177,10 +187,14 @@ async function main() {
         `E2E GBDT Score: p=${exp.e2eScore.probability} tier=${exp.e2eScore.tier} (base=${exp.e2eScore.baseScore})`,
       )
       console.log("Feature contributions:")
-      const sorted = Object.entries(exp.e2eScore.contributions).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+      const sorted = Object.entries(exp.e2eScore.contributions).sort(
+        (a, b) => Math.abs(b[1]) - Math.abs(a[1]),
+      )
       for (const [k, v] of sorted) {
         if (Math.abs(v) > 1e-4) {
-          console.log(`  ${k}: ${v >= 0 ? "+" : ""}${v.toFixed(4)} (val=${exp.e2eScore.features[k as keyof typeof exp.e2eScore.features]})`)
+          console.log(
+            `  ${k}: ${v >= 0 ? "+" : ""}${v.toFixed(4)} (val=${exp.e2eScore.features[k as keyof typeof exp.e2eScore.features]})`,
+          )
         }
       }
     }
@@ -196,7 +210,10 @@ async function main() {
       historyFile: typeof flags.history === "string" ? path.resolve(flags.history) : undefined,
     })
     if (asJson) console.log(JSON.stringify(res, null, 2))
-    else console.log(`Trained E2E GBDT model with ${res.samplesUsed} history samples -> ${res.modelPath}`)
+    else
+      console.log(
+        `Trained E2E GBDT model with ${res.samplesUsed} history samples -> ${res.modelPath}`,
+      )
     return
   }
 
@@ -222,10 +239,14 @@ async function main() {
       dbDir,
       baseRef: typeof flags.base === "string" ? flags.base : undefined,
       headRef: typeof flags.head === "string" ? flags.head : undefined,
-      appendJsonlPath: typeof flags["append-jsonl"] === "string" ? flags["append-jsonl"] : undefined,
+      appendJsonlPath:
+        typeof flags["append-jsonl"] === "string" ? flags["append-jsonl"] : undefined,
     })
     if (asJson) console.log(JSON.stringify(res, null, 2))
-    else console.log(`Recorded ${res.pairsRecorded} CI telemetry pairs across ${res.changedFilesCount} changed files`)
+    else
+      console.log(
+        `Recorded ${res.pairsRecorded} CI telemetry pairs across ${res.changedFilesCount} changed files`,
+      )
     return
   }
 

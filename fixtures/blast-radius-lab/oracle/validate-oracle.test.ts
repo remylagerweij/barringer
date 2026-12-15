@@ -33,10 +33,15 @@ describe("Blast Radius Oracle Ground-Truth Manifest", () => {
           expect(mut.replace, `[${scenario.id}] missing replace string`).toBeDefined()
           expect(mut.replace).not.toBe(mut.find)
         } else if (mut.action === "create") {
-          expect(existsSync(fullPath), `[${scenario.id}] create path already exists: ${mut.path}`).toBe(false)
+          expect(
+            existsSync(fullPath),
+            `[${scenario.id}] create path already exists: ${mut.path}`,
+          ).toBe(false)
           expect(mut.replace, `[${scenario.id}] missing create content`).toBeTruthy()
         } else if (mut.action === "delete") {
-          expect(existsSync(fullPath), `[${scenario.id}] delete path missing: ${mut.path}`).toBe(true)
+          expect(existsSync(fullPath), `[${scenario.id}] delete path missing: ${mut.path}`).toBe(
+            true,
+          )
         }
       }
 
@@ -49,7 +54,10 @@ describe("Blast Radius Oracle Ground-Truth Manifest", () => {
       ]
       for (const ref of checkRefs) {
         if (createdInScenario.has(ref)) continue
-        expect(existsSync(path.join(REPO_ROOT, ref)), `[${scenario.id}] missing expected file: ${ref}`).toBe(true)
+        expect(
+          existsSync(path.join(REPO_ROOT, ref)),
+          `[${scenario.id}] missing expected file: ${ref}`,
+        ).toBe(true)
       }
     }
   })

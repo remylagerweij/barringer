@@ -29,17 +29,77 @@ function generate5000FileMonorepo(): number {
 
   w(
     "package.json",
-    JSON.stringify({ name: "scale-5000", private: true, type: "module", workspaces: ["apps/*", "packages/*"] }, null, 2),
+    JSON.stringify(
+      { name: "scale-5000", private: true, type: "module", workspaces: ["apps/*", "packages/*"] },
+      null,
+      2,
+    ),
   )
-  w("packages/domain-core/package.json", JSON.stringify({ name: "@scale/domain", version: "1.0.0", exports: { ".": "./src/index.ts" } }, null, 2))
-  w("packages/shared-ui/package.json", JSON.stringify({ name: "@scale/ui", version: "1.0.0", exports: { ".": "./src/index.ts" }, dependencies: { "@scale/domain": "*" } }, null, 2))
-  w("packages/shared-ui/nuxt.config.ts", `export default { components: [{ path: "./src/components", pathPrefix: false }] }\n`)
-  w("apps/storefront/package.json", JSON.stringify({ name: "@scale/storefront", version: "1.0.0", dependencies: { "@scale/domain": "*", "@scale/ui": "*" } }, null, 2))
-  w("apps/storefront/nuxt.config.ts", `export default defineNuxtConfig({ extends: ["../../packages/shared-ui"] })\n`)
-  w("apps/storefront/tsconfig.json", JSON.stringify({ compilerOptions: { baseUrl: ".", paths: { "~/*": ["./app/*"] } } }, null, 2))
-  w("apps/backoffice/package.json", JSON.stringify({ name: "@scale/backoffice", version: "1.0.0", dependencies: { "@scale/domain": "*", "@scale/ui": "*" } }, null, 2))
-  w("apps/backoffice/nuxt.config.ts", `export default defineNuxtConfig({ extends: ["../../packages/shared-ui"] })\n`)
-  w("apps/backoffice/tsconfig.json", JSON.stringify({ compilerOptions: { baseUrl: ".", paths: { "~/*": ["./app/*"] } } }, null, 2))
+  w(
+    "packages/domain-core/package.json",
+    JSON.stringify(
+      { name: "@scale/domain", version: "1.0.0", exports: { ".": "./src/index.ts" } },
+      null,
+      2,
+    ),
+  )
+  w(
+    "packages/shared-ui/package.json",
+    JSON.stringify(
+      {
+        name: "@scale/ui",
+        version: "1.0.0",
+        exports: { ".": "./src/index.ts" },
+        dependencies: { "@scale/domain": "*" },
+      },
+      null,
+      2,
+    ),
+  )
+  w(
+    "packages/shared-ui/nuxt.config.ts",
+    `export default { components: [{ path: "./src/components", pathPrefix: false }] }\n`,
+  )
+  w(
+    "apps/storefront/package.json",
+    JSON.stringify(
+      {
+        name: "@scale/storefront",
+        version: "1.0.0",
+        dependencies: { "@scale/domain": "*", "@scale/ui": "*" },
+      },
+      null,
+      2,
+    ),
+  )
+  w(
+    "apps/storefront/nuxt.config.ts",
+    `export default defineNuxtConfig({ extends: ["../../packages/shared-ui"] })\n`,
+  )
+  w(
+    "apps/storefront/tsconfig.json",
+    JSON.stringify({ compilerOptions: { baseUrl: ".", paths: { "~/*": ["./app/*"] } } }, null, 2),
+  )
+  w(
+    "apps/backoffice/package.json",
+    JSON.stringify(
+      {
+        name: "@scale/backoffice",
+        version: "1.0.0",
+        dependencies: { "@scale/domain": "*", "@scale/ui": "*" },
+      },
+      null,
+      2,
+    ),
+  )
+  w(
+    "apps/backoffice/nuxt.config.ts",
+    `export default defineNuxtConfig({ extends: ["../../packages/shared-ui"] })\n`,
+  )
+  w(
+    "apps/backoffice/tsconfig.json",
+    JSON.stringify({ compilerOptions: { baseUrl: ".", paths: { "~/*": ["./app/*"] } } }, null, 2),
+  )
 
   // 500 domain modules + barrel + 200 unit tests
   const domainExports: string[] = []
@@ -152,16 +212,13 @@ function generate5000FileMonorepo(): number {
 function stats(values: number[]) {
   const sorted = [...values].sort((a, b) => a - b)
   const mid = Math.floor(sorted.length / 2)
-  const median = sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid]
-  const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))]
+  const median =
+    sorted.length % 2 === 0 ? (sorted[mid - 1]! + sorted[mid]!) / 2 : (sorted[mid] ?? 0)
+  const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] ?? 0
   return { median: +median.toFixed(2), p95: +p95.toFixed(2) }
 }
 
-async function benchDiffSize(
-  label: string,
-  filePaths: string[],
-  iterations = 7,
-) {
+async function benchDiffSize(label: string, filePaths: string[], iterations = 7) {
   const totals: number[] = []
   const syncs: number[] = []
   const analyzes: number[] = []
@@ -203,7 +260,10 @@ async function main() {
   const tGen = performance.now()
   const totalFiles = generate5000FileMonorepo()
   execFileSync("git", ["init"], { cwd: REPO_DIR, stdio: "ignore" })
-  execFileSync("git", ["config", "user.email", "bench@barringer.local"], { cwd: REPO_DIR, stdio: "ignore" })
+  execFileSync("git", ["config", "user.email", "bench@barringer.local"], {
+    cwd: REPO_DIR,
+    stdio: "ignore",
+  })
   execFileSync("git", ["config", "user.name", "Bench"], { cwd: REPO_DIR, stdio: "ignore" })
   execFileSync("git", ["add", "."], { cwd: REPO_DIR, stdio: "ignore" })
   execFileSync("git", ["commit", "-m", "baseline 5000"], { cwd: REPO_DIR, stdio: "ignore" })
@@ -216,7 +276,11 @@ async function main() {
   // Warmup once
   await benchDiffSize("warmup", ["packages/domain-core/src/mod-499.ts"], 1)
 
-  const small = await benchDiffSize("small (1 leaf file)", ["packages/domain-core/src/mod-490.ts"], 7)
+  const small = await benchDiffSize(
+    "small (1 leaf file)",
+    ["packages/domain-core/src/mod-490.ts"],
+    7,
+  )
   const medium = await benchDiffSize(
     "medium (15 files)",
     Array.from({ length: 15 }, (_, i) => `packages/domain-core/src/mod-${400 + i}.ts`),
@@ -234,9 +298,13 @@ async function main() {
   const leafPath = path.join(REPO_DIR, "packages/domain-core/src/mod-480.ts")
   writeFileSync(leafPath, readFileSync(leafPath, "utf8").replace("return ", "return 1 + "), "utf8")
   const tExp = performance.now()
-  const exp = await explainTarget(REPO_DIR, "apps/storefront/test/component/FeatureBox480.spec.ts", {
-    dbDir: RUN_DB_DIR,
-  })
+  const exp = await explainTarget(
+    REPO_DIR,
+    "apps/storefront/test/component/FeatureBox480.spec.ts",
+    {
+      dbDir: RUN_DB_DIR,
+    },
+  )
   const explainMs = +(performance.now() - tExp).toFixed(2)
   execFileSync("git", ["checkout", "--", "."], { cwd: REPO_DIR, stdio: "ignore" })
 

@@ -31,7 +31,7 @@ export function matchRoutePattern(visited: string, pattern: string): boolean {
     if (!last?.endsWith("*")) return false
   }
   for (let i = 0; i < pParts.length; i++) {
-    const pp = pParts[i]
+    const pp = pParts[i]!
     const vp = vParts[i]
     if (!vp) return false
     if (pp.endsWith("*")) return true
@@ -76,36 +76,173 @@ export function buildDefaultTrainingData(): { X: number[][]; y: number[] } {
 
   // Strong positives: direct page route match in same app (including deep 6-8 hop chains)
   for (const dist of [1.0, 0.5, 0.33, 0.25, 0.2, 0.14, 0.1]) {
-    push({ directRouteMatch: 1, minGraphDistance: dist, sameApp: 1, impactedComponentCount: 0.2 }, 1, 4)
-    push({ directRouteMatch: 1, minGraphDistance: dist, sameApp: 1, styleOnlyChange: 1, impactedComponentCount: 0.2 }, 1, 3)
-    push({ directRouteMatch: 1, minGraphDistance: dist, sameApp: 1, tagDomainOverlap: 0.5, impactedStoreCount: 0.25 }, 1, 3)
+    push(
+      { directRouteMatch: 1, minGraphDistance: dist, sameApp: 1, impactedComponentCount: 0.2 },
+      1,
+      4,
+    )
+    push(
+      {
+        directRouteMatch: 1,
+        minGraphDistance: dist,
+        sameApp: 1,
+        styleOnlyChange: 1,
+        impactedComponentCount: 0.2,
+      },
+      1,
+      3,
+    )
+    push(
+      {
+        directRouteMatch: 1,
+        minGraphDistance: dist,
+        sameApp: 1,
+        tagDomainOverlap: 0.5,
+        impactedStoreCount: 0.25,
+      },
+      1,
+      3,
+    )
   }
 
   // Strong positives: live API route match
-  push({ apiRouteLiveMatch: 1, directRouteMatch: 1, minGraphDistance: 0.5, sameApp: 1, tagDomainOverlap: 0.4 }, 1, 6)
-  push({ apiRouteLiveMatch: 1, directRouteMatch: 0, minGraphDistance: 0.5, sameApp: 1, tagDomainOverlap: 0.3 }, 1, 6)
-  push({ apiRouteLiveMatch: 1, minGraphDistance: 0.33, sameApp: 1, impactedPublicSymbolCount: 0.2 }, 1, 4)
+  push(
+    {
+      apiRouteLiveMatch: 1,
+      directRouteMatch: 1,
+      minGraphDistance: 0.5,
+      sameApp: 1,
+      tagDomainOverlap: 0.4,
+    },
+    1,
+    6,
+  )
+  push(
+    {
+      apiRouteLiveMatch: 1,
+      directRouteMatch: 0,
+      minGraphDistance: 0.5,
+      sameApp: 1,
+      tagDomainOverlap: 0.3,
+    },
+    1,
+    6,
+  )
+  push(
+    { apiRouteLiveMatch: 1, minGraphDistance: 0.33, sameApp: 1, impactedPublicSymbolCount: 0.2 },
+    1,
+    4,
+  )
 
   // Positives: shared layout/middleware or strong co-failure history in same app
   push({ impactedSharedLayoutOrMiddleware: 1, sameApp: 1, impactedComponentCount: 0.2 }, 1, 5)
-  push({ historicalCoFailureRate: 0.75, sameApp: 1, minGraphDistance: 0.25, impactedStoreCount: 0.25 }, 1, 4)
+  push(
+    { historicalCoFailureRate: 0.75, sameApp: 1, minGraphDistance: 0.25, impactedStoreCount: 0.25 },
+    1,
+    4,
+  )
   push({ historicalCoFailureRate: 0.85, sameApp: 1, tagDomainOverlap: 0.4 }, 1, 3)
 
   // Strong negatives: mocked API only (backend changed, spec stubs it with route.fulfill)
-  push({ apiRouteMockedOnly: 1, apiRouteLiveMatch: 0, directRouteMatch: 0, minGraphDistance: 0, sameApp: 1, tagDomainOverlap: 0.5 }, 0, 8)
-  push({ apiRouteMockedOnly: 1, apiRouteLiveMatch: 0, directRouteMatch: 0, minGraphDistance: 0.33, sameApp: 1, tagDomainOverlap: 0.4 }, 0, 8)
-  push({ apiRouteMockedOnly: 1, apiRouteLiveMatch: 0, directRouteMatch: 0, minGraphDistance: 0.5, sameApp: 1, impactedPublicSymbolCount: 0.1 }, 0, 6)
+  push(
+    {
+      apiRouteMockedOnly: 1,
+      apiRouteLiveMatch: 0,
+      directRouteMatch: 0,
+      minGraphDistance: 0,
+      sameApp: 1,
+      tagDomainOverlap: 0.5,
+    },
+    0,
+    8,
+  )
+  push(
+    {
+      apiRouteMockedOnly: 1,
+      apiRouteLiveMatch: 0,
+      directRouteMatch: 0,
+      minGraphDistance: 0.33,
+      sameApp: 1,
+      tagDomainOverlap: 0.4,
+    },
+    0,
+    8,
+  )
+  push(
+    {
+      apiRouteMockedOnly: 1,
+      apiRouteLiveMatch: 0,
+      directRouteMatch: 0,
+      minGraphDistance: 0.5,
+      sameApp: 1,
+      impactedPublicSymbolCount: 0.1,
+    },
+    0,
+    6,
+  )
 
   // Strong negatives: cross-app isolation (sameApp = 0)
-  push({ sameApp: 0, directRouteMatch: 0, apiRouteLiveMatch: 0, minGraphDistance: 0, tagDomainOverlap: 0 }, 0, 8)
+  push(
+    {
+      sameApp: 0,
+      directRouteMatch: 0,
+      apiRouteLiveMatch: 0,
+      minGraphDistance: 0,
+      tagDomainOverlap: 0,
+    },
+    0,
+    8,
+  )
   push({ sameApp: 0, directRouteMatch: 1, minGraphDistance: 0.5, tagDomainOverlap: 0.2 }, 0, 6)
   push({ sameApp: 0, impactedPublicSymbolCount: 0.4, impactedComponentCount: 0.3 }, 0, 5)
 
   // Strong negatives: unrelated route in same app
-  push({ sameApp: 1, directRouteMatch: 0, apiRouteLiveMatch: 0, minGraphDistance: 0, tagDomainOverlap: 0 }, 0, 8)
-  push({ sameApp: 1, directRouteMatch: 0, apiRouteLiveMatch: 0, minGraphDistance: 0, impactedPublicSymbolCount: 0.3, impactedComponentCount: 0.2 }, 0, 6)
-  push({ sameApp: 1, directRouteMatch: 0, apiRouteLiveMatch: 0, minGraphDistance: 0, tagDomainOverlap: 0.2, styleOnlyChange: 1 }, 0, 4)
-  push({ sameApp: 1, directRouteMatch: 0, apiRouteLiveMatch: 0, minGraphDistance: 0.1, historicalCoFailureRate: 0.05 }, 0, 4)
+  push(
+    {
+      sameApp: 1,
+      directRouteMatch: 0,
+      apiRouteLiveMatch: 0,
+      minGraphDistance: 0,
+      tagDomainOverlap: 0,
+    },
+    0,
+    8,
+  )
+  push(
+    {
+      sameApp: 1,
+      directRouteMatch: 0,
+      apiRouteLiveMatch: 0,
+      minGraphDistance: 0,
+      impactedPublicSymbolCount: 0.3,
+      impactedComponentCount: 0.2,
+    },
+    0,
+    6,
+  )
+  push(
+    {
+      sameApp: 1,
+      directRouteMatch: 0,
+      apiRouteLiveMatch: 0,
+      minGraphDistance: 0,
+      tagDomainOverlap: 0.2,
+      styleOnlyChange: 1,
+    },
+    0,
+    4,
+  )
+  push(
+    {
+      sameApp: 1,
+      directRouteMatch: 0,
+      apiRouteLiveMatch: 0,
+      minGraphDistance: 0.1,
+      historicalCoFailureRate: 0.05,
+    },
+    0,
+    4,
+  )
 
   // Edge case: both direct frontend route change AND mocked API -> still positive because frontend changed
   push({ directRouteMatch: 1, apiRouteMockedOnly: 1, minGraphDistance: 0.5, sameApp: 1 }, 1, 4)

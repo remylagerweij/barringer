@@ -21,35 +21,168 @@ interface SemanticMutant {
 }
 
 const MUTANTS: SemanticMutant[] = [
-  { id: "m01-pricing-quote-add", file: "packages/domain/src/pricing.ts", find: "totalCents: subtotalCents + vatCents,", replace: "totalCents: subtotalCents," },
-  { id: "m02-pricing-clamp", file: "packages/domain/src/pricing.ts", find: "return n < 0 ? 0 : n", replace: "return n - 100" },
-  { id: "m03-pricing-lease-div", file: "packages/domain/src/pricing.ts", find: "Math.round(totalCents / months)", replace: "Math.round(totalCents * months)" },
-  { id: "m04-pricing-audit-note", file: "packages/domain/src/pricing.ts", find: 'return "AUDIT:" + String(total)', replace: 'return ""' },
-  { id: "m05-tax-vat", file: "packages/domain/src/tax.ts", find: "return Math.round(subtotalCents * rate)", replace: "return 0" },
-  { id: "m06-tax-label", file: "packages/domain/src/tax.ts", find: 'return country === "DE" ? "MwSt 19%" : "BTW 21%"', replace: 'return "NONE"' },
-  { id: "m07-tax-clamp-rate", file: "packages/domain/src/tax.ts", find: "return Math.max(0, Math.min(0.5, rate))", replace: "return 0" },
-  { id: "m08-fmt-euro", file: "packages/domain/src/formatting.ts", find: 'return "EUR " + euros', replace: 'return "USD " + euros' },
-  { id: "m09-fmt-year", file: "packages/domain/src/formatting.ts", find: 'return "MY" + String(year)', replace: 'return "YR" + String(year)' },
-  { id: "m10-fmt-slug", file: "packages/domain/src/formatting.ts", find: '.replace(/[^a-z0-9]+/g, "-")', replace: '.replace(/[^a-z0-9]+/g, "_")' },
-  { id: "m11-validation-email", file: "packages/domain/src/validation.ts", find: 'if (!email.includes("@")) return { valid: false, reason: "Missing @" }', replace: 'return { valid: false, reason: "broken" }' },
-  { id: "m12-validation-zip", file: "packages/domain/src/validation.ts", find: "return /^\\d{4}\\s?[A-Z]{2}$/.test(code.trim())", replace: "return false" },
-  { id: "m13-barrel-alpha", file: "packages/domain/src/barrel-a.ts", find: "return n * 10", replace: "return n * 99" },
-  { id: "m14-cycle-b", file: "packages/domain/src/cycle-b.ts", find: "return n <= 0 ? 1 : cycleEntryA(n - 1) + 2", replace: "return -1" },
-  { id: "m15-helper-3", file: "packages/domain/src/catalog-helper-3.ts", find: 'return "3:" + v', replace: 'return "bad:" + v' },
-  { id: "m16-helper-12", file: "packages/domain/src/catalog-helper-12.ts", find: 'return "12:" + v', replace: 'return "bad:" + v' },
-  { id: "m17-contracts-dealers-limit", file: "packages/contracts/src/dealer.ts", find: "export const MAX_DEALERS_PER_PAGE = 20", replace: "export const MAX_DEALERS_PER_PAGE = 999" },
-  { id: "m18-contracts-checkout-min", file: "packages/contracts/src/checkout.ts", find: "export const CHECKOUT_MIN_CENTS = 100", replace: "export const CHECKOUT_MIN_CENTS = 9999999" },
-  { id: "m19-webapp-usePricing", file: "apps/web-app/app/composables/usePricing.ts", find: 'return calculateQuote({ vehicleId, basePriceCents, discountCents, countryCode: "NL" })', replace: 'return { subtotalCents: 0, vatCents: 0, totalCents: 0, currency: "EUR" }' },
-  { id: "m20-webapp-cart-store", file: "apps/web-app/app/stores/cart.ts", find: "items.value.push({ vehicleId, basePriceCents, discountCents })", replace: "// broken push" },
-  { id: "m21-webapp-checkout-store", file: "apps/web-app/app/stores/checkout.ts", find: "return cart.totalCents.value >= CHECKOUT_MIN_CENTS", replace: "return true" },
-  { id: "m22-webapp-user-store", file: "apps/web-app/app/stores/user.ts", find: "return validateEmail(email).valid", replace: "return false" },
-  { id: "m23-webapp-formatters", file: "apps/web-app/app/utils/formatters.ts", find: 'return formatYearBadge(year) + " | " + formatEuro(cents)', replace: 'return "broken"' },
-  { id: "m24-webapp-validators", file: "apps/web-app/app/utils/validators.ts", find: "return validatePostalCode(zip)", replace: "return false" },
-  { id: "m25-webapp-server-checkout", file: "apps/web-app/server/api/checkout.post.ts", find: "return { ok: quote.totalCents >= CHECKOUT_MIN_CENTS, quote }", replace: "return { ok: false, quote }" },
-  { id: "m26-apiserver-cjs-helper", file: "apps/api-server/src/legacy/cjsHelper.cjs", find: "Math.round(cents * 0.02)", replace: "0" },
+  {
+    id: "m01-pricing-quote-add",
+    file: "packages/domain/src/pricing.ts",
+    find: "totalCents: subtotalCents + vatCents,",
+    replace: "totalCents: subtotalCents,",
+  },
+  {
+    id: "m02-pricing-clamp",
+    file: "packages/domain/src/pricing.ts",
+    find: "return n < 0 ? 0 : n",
+    replace: "return n - 100",
+  },
+  {
+    id: "m03-pricing-lease-div",
+    file: "packages/domain/src/pricing.ts",
+    find: "Math.round(totalCents / months)",
+    replace: "Math.round(totalCents * months)",
+  },
+  {
+    id: "m04-pricing-audit-note",
+    file: "packages/domain/src/pricing.ts",
+    find: 'return "AUDIT:" + String(total)',
+    replace: 'return ""',
+  },
+  {
+    id: "m05-tax-vat",
+    file: "packages/domain/src/tax.ts",
+    find: "return Math.round(subtotalCents * rate)",
+    replace: "return 0",
+  },
+  {
+    id: "m06-tax-label",
+    file: "packages/domain/src/tax.ts",
+    find: 'return country === "DE" ? "MwSt 19%" : "BTW 21%"',
+    replace: 'return "NONE"',
+  },
+  {
+    id: "m07-tax-clamp-rate",
+    file: "packages/domain/src/tax.ts",
+    find: "return Math.max(0, Math.min(0.5, rate))",
+    replace: "return 0",
+  },
+  {
+    id: "m08-fmt-euro",
+    file: "packages/domain/src/formatting.ts",
+    find: 'return "EUR " + euros',
+    replace: 'return "USD " + euros',
+  },
+  {
+    id: "m09-fmt-year",
+    file: "packages/domain/src/formatting.ts",
+    find: 'return "MY" + String(year)',
+    replace: 'return "YR" + String(year)',
+  },
+  {
+    id: "m10-fmt-slug",
+    file: "packages/domain/src/formatting.ts",
+    find: '.replace(/[^a-z0-9]+/g, "-")',
+    replace: '.replace(/[^a-z0-9]+/g, "_")',
+  },
+  {
+    id: "m11-validation-email",
+    file: "packages/domain/src/validation.ts",
+    find: 'if (!email.includes("@")) return { valid: false, reason: "Missing @" }',
+    replace: 'return { valid: false, reason: "broken" }',
+  },
+  {
+    id: "m12-validation-zip",
+    file: "packages/domain/src/validation.ts",
+    find: "return /^\\d{4}\\s?[A-Z]{2}$/.test(code.trim())",
+    replace: "return false",
+  },
+  {
+    id: "m13-barrel-alpha",
+    file: "packages/domain/src/barrel-a.ts",
+    find: "return n * 10",
+    replace: "return n * 99",
+  },
+  {
+    id: "m14-cycle-b",
+    file: "packages/domain/src/cycle-b.ts",
+    find: "return n <= 0 ? 1 : cycleEntryA(n - 1) + 2",
+    replace: "return -1",
+  },
+  {
+    id: "m15-helper-3",
+    file: "packages/domain/src/catalog-helper-3.ts",
+    find: 'return "3:" + v',
+    replace: 'return "bad:" + v',
+  },
+  {
+    id: "m16-helper-12",
+    file: "packages/domain/src/catalog-helper-12.ts",
+    find: 'return "12:" + v',
+    replace: 'return "bad:" + v',
+  },
+  {
+    id: "m17-contracts-dealers-limit",
+    file: "packages/contracts/src/dealer.ts",
+    find: "export const MAX_DEALERS_PER_PAGE = 20",
+    replace: "export const MAX_DEALERS_PER_PAGE = 999",
+  },
+  {
+    id: "m18-contracts-checkout-min",
+    file: "packages/contracts/src/checkout.ts",
+    find: "export const CHECKOUT_MIN_CENTS = 100",
+    replace: "export const CHECKOUT_MIN_CENTS = 9999999",
+  },
+  {
+    id: "m19-webapp-usePricing",
+    file: "apps/web-app/app/composables/usePricing.ts",
+    find: 'return calculateQuote({ vehicleId, basePriceCents, discountCents, countryCode: "NL" })',
+    replace: 'return { subtotalCents: 0, vatCents: 0, totalCents: 0, currency: "EUR" }',
+  },
+  {
+    id: "m20-webapp-cart-store",
+    file: "apps/web-app/app/stores/cart.ts",
+    find: "items.value.push({ vehicleId, basePriceCents, discountCents })",
+    replace: "// broken push",
+  },
+  {
+    id: "m21-webapp-checkout-store",
+    file: "apps/web-app/app/stores/checkout.ts",
+    find: "return cart.totalCents.value >= CHECKOUT_MIN_CENTS",
+    replace: "return true",
+  },
+  {
+    id: "m22-webapp-user-store",
+    file: "apps/web-app/app/stores/user.ts",
+    find: "return validateEmail(email).valid",
+    replace: "return false",
+  },
+  {
+    id: "m23-webapp-formatters",
+    file: "apps/web-app/app/utils/formatters.ts",
+    find: 'return formatYearBadge(year) + " | " + formatEuro(cents)',
+    replace: 'return "broken"',
+  },
+  {
+    id: "m24-webapp-validators",
+    file: "apps/web-app/app/utils/validators.ts",
+    find: "return validatePostalCode(zip)",
+    replace: "return false",
+  },
+  {
+    id: "m25-webapp-server-checkout",
+    file: "apps/web-app/server/api/checkout.post.ts",
+    find: "return { ok: quote.totalCents >= CHECKOUT_MIN_CENTS, quote }",
+    replace: "return { ok: false, quote }",
+  },
+  {
+    id: "m26-apiserver-cjs-helper",
+    file: "apps/api-server/src/legacy/cjsHelper.cjs",
+    find: "Math.round(cents * 0.02)",
+    replace: "0",
+  },
 ]
 
-function runFullVitest(vitestConfigPath: string, outJsonPath: string): {
+function runFullVitest(
+  vitestConfigPath: string,
+  outJsonPath: string,
+): {
   totalFiles: number
   failedFiles: string[]
 } {
@@ -122,7 +255,10 @@ export default defineConfig({
   )
 
   execFileSync("git", ["init"], { cwd: REPO_DIR, stdio: "ignore" })
-  execFileSync("git", ["config", "user.email", "mutation@barringer.local"], { cwd: REPO_DIR, stdio: "ignore" })
+  execFileSync("git", ["config", "user.email", "mutation@barringer.local"], {
+    cwd: REPO_DIR,
+    stdio: "ignore",
+  })
   execFileSync("git", ["config", "user.name", "MutationOracle"], { cwd: REPO_DIR, stdio: "ignore" })
   execFileSync("git", ["add", "."], { cwd: REPO_DIR, stdio: "ignore" })
   execFileSync("git", ["commit", "-m", "baseline"], { cwd: REPO_DIR, stdio: "ignore" })
@@ -132,14 +268,21 @@ export default defineConfig({
   if (baseline.failedFiles.length > 0) {
     throw new Error(`Baseline Vitest suite failed on: ${baseline.failedFiles.join(", ")}`)
   }
-  console.log(`Baseline Vitest passed: ${baseline.totalFiles}/${baseline.totalFiles} unit test files`)
+  console.log(
+    `Baseline Vitest passed: ${baseline.totalFiles}/${baseline.totalFiles} unit test files`,
+  )
 
   await buildGraph(REPO_DIR, { dbDir: BASE_DB_DIR, forceFull: true })
 
   let totalKilledPairs = 0
   let totalCaughtPairs = 0
   let mutantsKilledCount = 0
-  const escapedDetails: Array<{ id: string; missed: string[]; predicted: string[]; killedBy: string[] }> = []
+  const escapedDetails: Array<{
+    id: string
+    missed: string[]
+    predicted: string[]
+    killedBy: string[]
+  }> = []
   const reductions: number[] = []
   const results: Array<{
     id: string
@@ -176,7 +319,10 @@ export default defineConfig({
       escapedDetails.push({ id: m.id, missed: escaped, predicted: [...predictedSet], killedBy })
     }
 
-    const reductionPct = +((1 - blastRes.impacted.unitTests.length / baseline.totalFiles) * 100).toFixed(1)
+    const reductionPct = +(
+      (1 - blastRes.impacted.unitTests.length / baseline.totalFiles) *
+      100
+    ).toFixed(1)
     reductions.push(reductionPct)
     results.push({
       id: m.id,
@@ -194,7 +340,8 @@ export default defineConfig({
   const avgReduction = +(reductions.reduce((a, b) => a + b, 0) / reductions.length).toFixed(2)
   const sortedRed = [...reductions].sort((a, b) => a - b)
   const medianReduction = sortedRed[Math.floor(sortedRed.length / 2)]
-  const recall = totalKilledPairs > 0 ? +((totalCaughtPairs / totalKilledPairs) * 100).toFixed(2) : 100
+  const recall =
+    totalKilledPairs > 0 ? +((totalCaughtPairs / totalKilledPairs) * 100).toFixed(2) : 100
 
   const summary = {
     totalMutants: MUTANTS.length,
@@ -212,9 +359,15 @@ export default defineConfig({
   writeFileSync(REPORT_PATH, JSON.stringify(summary, null, 2), "utf8")
 
   console.log("=== Execution-Backed Mutation Oracle ===")
-  console.log(`Mutants evaluated:         ${MUTANTS.length} (${mutantsKilledCount} killed by real Vitest runs)`)
-  console.log(`Empirical Mutation Recall: ${recall}% (${totalCaughtPairs}/${totalKilledPairs} failing test-file kills predicted, 0 escaped=${escapedDetails.length === 0})`)
-  console.log(`Unit Suite Reduction:      avg ${avgReduction}% | median ${medianReduction}% (out of ${baseline.totalFiles} unit test files)`)
+  console.log(
+    `Mutants evaluated:         ${MUTANTS.length} (${mutantsKilledCount} killed by real Vitest runs)`,
+  )
+  console.log(
+    `Empirical Mutation Recall: ${recall}% (${totalCaughtPairs}/${totalKilledPairs} failing test-file kills predicted, 0 escaped=${escapedDetails.length === 0})`,
+  )
+  console.log(
+    `Unit Suite Reduction:      avg ${avgReduction}% | median ${medianReduction}% (out of ${baseline.totalFiles} unit test files)`,
+  )
   console.log(`Elapsed:                   ${summary.elapsedSec}s`)
 
   if (escapedDetails.length > 0) {
@@ -227,4 +380,3 @@ main().catch((err) => {
   console.error(err)
   process.exit(1)
 })
-

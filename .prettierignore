@@ -1,0 +1,7 @@
+dist
+coverage
+.bench-cache
+pnpm-lock.yaml
+CHANGELOG.md
+# Oracle fixtures are byte-exact mutation targets for benchmarks/evaluate.ts.
+fixtures/blast-radius-lab/repo

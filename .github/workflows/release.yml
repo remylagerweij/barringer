@@ -4,15 +4,15 @@ on:
   push:
     branches: [main]
     tags:
-      - 'v*'
-      - '[0-9]*'
-      - 'barringer@*'
+      - "v*"
+      - "[0-9]*"
+      - "barringer@*"
   release:
     types: [published]
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag or version to publish (leave blank to auto-detect latest tag)'
+        description: "Tag or version to publish (leave blank to auto-detect latest tag)"
         required: false
         type: string
 

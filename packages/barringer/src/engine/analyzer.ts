@@ -1,7 +1,16 @@
 import { performance } from "node:perf_hooks"
 import path from "node:path"
 import { loadConfig } from "../config.js"
-import { getChangedFiles, readFilesAtRefBatch, type GitChangedFile } from "../git/diff.js"
+import { readFileSync } from "node:fs"
+import { parseSync } from "oxc-parser"
+import { collectContentRefs, contentRefPatterns } from "../parser/content-refs.js"
+import {
+  getChangedFiles,
+  mergeBase,
+  readFilesAtRefBatch,
+  resolveCommit,
+  type GitChangedFile,
+} from "../git/diff.js"
 import { CsrGraph } from "../graph/csr.js"
 import { GraphStore } from "../graph/store.js"
 import { E2eScorer, matchRoutePattern } from "../ml/e2e-scorer.js"
@@ -122,6 +131,79 @@ export function analyzeBlastRadius(
   return analyzeBlastRadiusInternal(repoRoot, options)
 }
 
+/** Vitest browser `__screenshots__/<spec>/` and Playwright `<spec>-snapshots/` baselines belong to their spec. */
+export function screenshotBaselineOwner(rel: string): string | null {
+  const vitest = rel.match(/^(.*?)\/?__screenshots__\/([^/]+\.(?:spec|test)\.[mc]?[jt]sx?)\//)
+  if (vitest) return vitest[1] ? `${vitest[1]}/${vitest[2]}` : vitest[2]!
+  const pw = rel.match(/^(.*\.(?:spec|test)\.[mc]?[jt]sx?)-snapshots\//)
+  return pw ? pw[1]! : null
+}
+
+const RUNNER_COMMANDS_IMPORT = /from\s+["'](?:vitest\/browser|@vitest\/browser\/context)["']/
+
+function usesRunnerCommands(absRoot: string, rel: string): boolean {
+  try {
+    const code = readFileSync(path.join(absRoot, rel), "utf8")
+    return RUNNER_COMMANDS_IMPORT.test(code) && /\bcommands\b/.test(code)
+  } catch {
+    return true
+  }
+}
+
+// Playwright configs feed E2E, which the scorer covers; only Vitest/Vite inputs are unit/component inputs.
+const RUNNER_CONFIG = /(?:^|\/)(?:vitest|vite)(?:\.[^/]+)?\.config\.(?:ts|mts|js|mjs|cjs)$/
+
+/** Test-runner configs that read other paths (commands, plugins, globs) make those paths test inputs. */
+function collectRunnerConfigRefs(
+  absRoot: string,
+  topology: RepoTopology,
+): Array<{ configPath: string; workspace: string; re: RegExp }> {
+  const out: Array<{ configPath: string; workspace: string; re: RegExp }> = []
+  for (const f of topology.files) {
+    if (!RUNNER_CONFIG.test(f.relPath) || f.workspace === ".") continue
+    const wsRoot = topology.workspaces.get(f.workspace)?.rootDir ?? "."
+    // The config and the local modules it imports (commands, plugins) run in the test process.
+    const queue = [f.relPath]
+    const seen = new Set<string>()
+    while (queue.length > 0 && seen.size < 50) {
+      const rel = queue.shift()!
+      if (seen.has(rel)) continue
+      seen.add(rel)
+      let code: string
+      try {
+        code = readFileSync(path.join(absRoot, rel), "utf8")
+      } catch {
+        continue
+      }
+      const parsed = parseSync(rel, code)
+      for (const lit of collectContentRefs(parsed.program, "config")) {
+        for (const pattern of contentRefPatterns(lit, rel, wsRoot)) {
+          out.push({
+            configPath: f.relPath,
+            workspace: f.workspace,
+            re: new RegExp(pattern),
+          })
+        }
+      }
+      for (const imp of parsed.module.staticImports) {
+        const spec = imp.moduleRequest.value
+        if (!spec.startsWith(".")) continue
+        const baseRel = path.posix.normalize(path.posix.join(path.posix.dirname(rel), spec))
+        const hit = [
+          baseRel,
+          `${baseRel}.ts`,
+          `${baseRel}.mts`,
+          `${baseRel}.js`,
+          `${baseRel}.mjs`,
+          `${baseRel}/index.ts`,
+        ].find((c) => topology.fileMap.has(c))
+        if (hit) queue.push(hit)
+      }
+    }
+  }
+  return out
+}
+
 async function analyzeBlastRadiusInternal(
   repoRoot: string,
   options: AnalyzeOptions,
@@ -141,7 +223,10 @@ async function analyzeBlastRadiusInternal(
         changes: options.changedFilesOverride,
       }
     : getChangedFiles(absRoot, {
-        baseRef: options.baseRef,
+        baseRef:
+          options.baseRef && options.headRef
+            ? (mergeBase(absRoot, options.baseRef, options.headRef) ?? options.baseRef)
+            : options.baseRef,
         headRef: options.headRef,
         staged: options.staged,
       })
@@ -158,9 +243,22 @@ async function analyzeBlastRadiusInternal(
   const store = new GraphStore(dbDir)
   try {
     const existingGen = store.getGeneration()
+    // The graph describes one tree. Analysis is only sound when that tree is the head being judged.
+    const checkedOutSha = options.changedFilesOverride ? null : resolveCommit(absRoot, "HEAD")
+    const headSha =
+      diffRes.headRef && !options.changedFilesOverride
+        ? resolveCommit(absRoot, diffRes.headRef)
+        : checkedOutSha
+    const headNotCheckedOut =
+      Boolean(diffRes.headRef) && !options.skipSync && headSha !== null && headSha !== checkedOutSha
+    const graphStale =
+      !options.skipSync &&
+      !options.changedFilesOverride &&
+      existingGen > 0 &&
+      store.getGraphHead() !== checkedOutSha
     const topology =
       options.topology ??
-      (!needsFullDiscovery && existingGen > 0
+      (!needsFullDiscovery && !graphStale && existingGen > 0
         ? store.loadCachedTopology(absRoot, changedRelPaths)
         : null) ??
       discoverTopology(absRoot, config)
@@ -180,7 +278,9 @@ async function analyzeBlastRadiusInternal(
     const afterTargetPaths: string[] = []
     for (const ch of diffRes.changes) {
       const df = topology.fileMap.get(ch.relPath)
-      const kind = df?.kind ?? classifyFileKind(ch.relPath, config)
+      const kind =
+        df?.kind ??
+        classifyFileKind(ch.relPath, config, topology.e2eTestDirs, topology.e2eTestMatch)
       if (kind === "config" || kind === "other") continue
       if (ch.status !== "A") beforeTargetPaths.push(ch.relPath)
       if (ch.status !== "D") afterTargetPaths.push(ch.relPath)
@@ -194,7 +294,8 @@ async function analyzeBlastRadiusInternal(
       const beforeContent = beforeContents.get(rel)
       if (beforeContent === undefined) continue
       const df = topology.fileMap.get(rel)
-      const kind = df?.kind ?? classifyFileKind(rel, config)
+      const kind =
+        df?.kind ?? classifyFileKind(rel, config, topology.e2eTestDirs, topology.e2eTestMatch)
       const ws = df?.workspace ?? inferWorkspace(rel)
       beforeFactsMap.set(
         rel,
@@ -212,7 +313,13 @@ async function analyzeBlastRadiusInternal(
     const tSync0 = performance.now()
     if (existingGen === 0) {
       await store.syncTopologyAsync(topology, { forceFull: true })
-    } else if (!options.skipSync && diffRes.headRef === null && changedRelPaths.length > 0) {
+    } else if (graphStale && !headNotCheckedOut) {
+      await store.syncTopologyAsync(topology)
+    } else if (
+      !options.skipSync &&
+      changedRelPaths.length > 0 &&
+      (diffRes.headRef === null || headSha === checkedOutSha)
+    ) {
       store.syncTopology(topology, { hintChangedPaths: changedRelPaths })
     }
     const syncMs = performance.now() - tSync0
@@ -241,7 +348,9 @@ async function analyzeBlastRadiusInternal(
 
     // 5. Evaluate Fail-Open Rules (Tier 1 Global & Tier 2 Scoped) & Diff Symbols
     const failOpenReasons: FailOpenTrigger["reasons"] = []
-    const failOpenState: { scope: FailOpenTrigger["scope"] } = { scope: "none" }
+    const failOpenState: { scope: FailOpenTrigger["scope"] } = {
+      scope: "none",
+    }
     const scopedFailOpenWorkspaces = new Set<string>()
 
     const dirtyValueSeeds = new Set<number>()
@@ -252,14 +361,40 @@ async function analyzeBlastRadiusInternal(
     const selfTriggeredTypecheck = new Set<string>()
     const provenance = new Map<string, ProvenanceHop[]>()
 
+    if (headNotCheckedOut) {
+      failOpenState.scope = "global"
+      failOpenReasons.push({
+        file: String(diffRes.headRef),
+        rule: "head_not_checked_out",
+      })
+    }
+
     const markWorkspaceFailOpen = (ws: string, file: string, rule: string) => {
       if (failOpenState.scope !== "global") failOpenState.scope = "scoped"
       scopedFailOpenWorkspaces.add(ws)
       failOpenReasons.push({ file, rule, workspace: ws })
     }
 
+    const contentRefs = store.getContentRefs().map((r) => ({ ...r, re: new RegExp(r.pattern) }))
+    const contentHits = new Map<string, string>()
+    const runnerConfigRefs = collectRunnerConfigRefs(absRoot, topology)
+    const runnerInputHits = new Map<string, { configPath: string; changed: string }>()
+
     for (const ch of diffRes.changes) {
       const rel = ch.relPath
+      for (const ref of contentRefs) {
+        if (ref.filePath !== rel && !contentHits.has(ref.filePath) && ref.re.test(rel))
+          contentHits.set(ref.filePath, rel)
+      }
+      const baselineOwner = screenshotBaselineOwner(rel)
+      if (baselineOwner && !contentHits.has(baselineOwner)) contentHits.set(baselineOwner, rel)
+      for (const ref of runnerConfigRefs) {
+        if (ref.configPath !== rel && ref.re.test(rel) && !runnerInputHits.has(ref.workspace))
+          runnerInputHits.set(ref.workspace, {
+            configPath: ref.configPath,
+            changed: rel,
+          })
+      }
       if (config.docIgnorePatterns.some((re) => re.test(rel))) {
         continue
       }
@@ -282,10 +417,22 @@ async function analyzeBlastRadiusInternal(
 
       const df = topology.fileMap.get(rel)
       const ws = df?.workspace ?? fileByPath.get(rel)?.workspace ?? inferWorkspace(rel)
-      const kind = df?.kind ?? fileByPath.get(rel)?.kind ?? classifyFileKind(rel, config)
+      const kind =
+        df?.kind ??
+        fileByPath.get(rel)?.kind ??
+        classifyFileKind(rel, config, topology.e2eTestDirs, topology.e2eTestMatch)
 
-      // Tier 1: Unmapped root-level file (non-doc, non-workspace)
-      if (ws === ".") {
+      // Tier 1: a root file nothing imports (a script CI may run directly) is outside the graph.
+      // Root tests, and root code other files import, are analysed like any workspace file.
+      const rootRec = ws === "." ? fileByPath.get(rel) : undefined
+      const rootInGraph =
+        rootRec !== undefined &&
+        (kind === "test_unit" ||
+          kind === "test_component" ||
+          kind === "test_e2e" ||
+          ((kind === "source" || kind === "vue" || kind === "css") &&
+            store.hasImporters(rootRec.id)))
+      if (ws === "." && !rootInGraph) {
         failOpenState.scope = "global"
         failOpenReasons.push({ file: rel, rule: "unmapped_root_file" })
         continue
@@ -309,7 +456,11 @@ async function analyzeBlastRadiusInternal(
         if (fileRec) {
           for (const s of symsByFileId.get(fileRec.id) ?? []) {
             dirtyValueSeeds.add(s.id)
-            dirtySeedsMeta.push({ file: rel, symbol: s.name, channel: "lifecycle" })
+            dirtySeedsMeta.push({
+              file: rel,
+              symbol: s.name,
+              channel: "lifecycle",
+            })
           }
         }
         continue
@@ -333,7 +484,13 @@ async function analyzeBlastRadiusInternal(
         if (kind === "test_unit" || kind === "test_component") {
           selfTriggeredTests.add(rel)
           provenance.set(rel, [
-            { fromFile: rel, fromSymbol: "__dynamic_import__", edgeKind: "self_edit", toFile: rel, toSymbol: "__file__" },
+            {
+              fromFile: rel,
+              fromSymbol: "__dynamic_import__",
+              edgeKind: "self_edit",
+              toFile: rel,
+              toSymbol: "__file__",
+            },
           ])
         } else if (kind !== "test_e2e") {
           markWorkspaceFailOpen(ws, rel, "dynamic_import_expression")
@@ -348,7 +505,13 @@ async function analyzeBlastRadiusInternal(
         if (kind === "test_unit" || kind === "test_component") {
           selfTriggeredTests.add(rel)
           provenance.set(rel, [
-            { fromFile: rel, fromSymbol: "__file__", edgeKind: "self_edit", toFile: rel, toSymbol: "__file__" },
+            {
+              fromFile: rel,
+              fromSymbol: "__file__",
+              edgeKind: "self_edit",
+              toFile: rel,
+              toSymbol: "__file__",
+            },
           ])
         }
         for (const sym of afterFacts.symbols) {
@@ -356,10 +519,18 @@ async function analyzeBlastRadiusInternal(
           if (!dbSym) continue
           if (sym.valueHash) {
             dirtyValueSeeds.add(dbSym.id)
-            dirtySeedsMeta.push({ file: rel, symbol: sym.name, channel: "lifecycle" })
+            dirtySeedsMeta.push({
+              file: rel,
+              symbol: sym.name,
+              channel: "lifecycle",
+            })
           } else if (sym.styleHash) {
             dirtyStyleSeeds.add(dbSym.id)
-            dirtySeedsMeta.push({ file: rel, symbol: sym.name, channel: "style" })
+            dirtySeedsMeta.push({
+              file: rel,
+              symbol: sym.name,
+              channel: "style",
+            })
           }
         }
         continue
@@ -390,7 +561,11 @@ async function analyzeBlastRadiusInternal(
             anyValueChangedInTest = true
             if (dbSym) {
               dirtyValueSeeds.add(dbSym.id)
-              dirtySeedsMeta.push({ file: rel, symbol: name, channel: "value" })
+              dirtySeedsMeta.push({
+                file: rel,
+                symbol: name,
+                channel: "value",
+              })
             }
           } else if (afterSym.typeHash && dbSym) {
             anyTypeChangedInTest = true
@@ -435,7 +610,11 @@ async function analyzeBlastRadiusInternal(
           if (dbSym) {
             if (beforeSym.valueHash) {
               dirtyValueSeeds.add(dbSym.id)
-              dirtySeedsMeta.push({ file: rel, symbol: name, channel: "value" })
+              dirtySeedsMeta.push({
+                file: rel,
+                symbol: name,
+                channel: "value",
+              })
             } else {
               dirtyTypeSeeds.add(dbSym.id)
               dirtySeedsMeta.push({ file: rel, symbol: name, channel: "type" })
@@ -448,10 +627,106 @@ async function analyzeBlastRadiusInternal(
         if (anyValueChangedInTest) {
           selfTriggeredTests.add(rel)
           provenance.set(rel, [
-            { fromFile: rel, fromSymbol: "__module_init__", edgeKind: "self_edit", toFile: rel, toSymbol: "__module_init__" },
+            {
+              fromFile: rel,
+              fromSymbol: "__module_init__",
+              edgeKind: "self_edit",
+              toFile: rel,
+              toSymbol: "__module_init__",
+            },
           ])
         } else if (anyTypeChangedInTest) {
           selfTriggeredTypecheck.add(rel)
+        }
+      }
+    }
+
+    // A config's reads reach a test through its custom browser commands, so only command users read them.
+    for (const [ws, hit] of runnerInputHits) {
+      for (const f of allFiles) {
+        if (f.workspace !== ws || (f.kind !== "test_unit" && f.kind !== "test_component")) continue
+        if (!usesRunnerCommands(absRoot, f.path)) continue
+        selfTriggeredTests.add(f.path)
+        if (!provenance.has(f.path)) {
+          provenance.set(f.path, [
+            {
+              fromFile: hit.changed,
+              fromSymbol: "__runner_input__",
+              edgeKind: "self_edit",
+              toFile: hit.configPath,
+              toSymbol: "__file__",
+            },
+          ])
+        }
+      }
+    }
+
+    // A test that reads a workspace's directory (a fixture app it builds or runs) also runs that
+    // workspace's dependencies, so a change in any of them reaches the test.
+    const workspaceReaders = new Map<string, Set<string>>()
+    for (const ref of contentRefs) {
+      if (!ref.kind.startsWith("test_")) continue
+      for (const [ws, info] of topology.workspaces) {
+        if (ws === "." || !ref.re.test(`${info.rootDir}/package.json`)) continue
+        let readers = workspaceReaders.get(ws)
+        if (!readers) workspaceReaders.set(ws, (readers = new Set()))
+        readers.add(ref.filePath)
+      }
+    }
+    for (const { testDir, workspace } of topology.e2eServedWorkspaces) {
+      for (const f of topology.files) {
+        if (f.kind !== "test_e2e" || !f.relPath.startsWith(`${testDir}/`)) continue
+        let readers = workspaceReaders.get(workspace)
+        if (!readers) workspaceReaders.set(workspace, (readers = new Set()))
+        readers.add(f.relPath)
+      }
+    }
+    if (workspaceReaders.size > 0) {
+      const changedWorkspaces = new Set<string>()
+      for (const ch of diffRes.changes) {
+        const ws = topology.fileMap.get(ch.relPath)?.workspace ?? inferWorkspace(ch.relPath)
+        const kind =
+          topology.fileMap.get(ch.relPath)?.kind ??
+          classifyFileKind(ch.relPath, config, topology.e2eTestDirs, topology.e2eTestMatch)
+        if (ws !== "." && kind !== "other") changedWorkspaces.add(ws)
+      }
+      for (const changedWs of changedWorkspaces) {
+        for (const dependent of expandReverseWorkspaceDeps(
+          new Set([changedWs]),
+          topology.reverseWorkspaceDeps,
+        )) {
+          for (const reader of workspaceReaders.get(dependent) ?? [])
+            if (!contentHits.has(reader)) contentHits.set(reader, `${changedWs}/package.json`)
+        }
+      }
+    }
+
+    // Files that read a changed path through a glob, URL or fs literal depend on all of it.
+    const contentForcedE2e = new Set<string>()
+    for (const [reader, changed] of contentHits) {
+      const rec = fileByPath.get(reader)
+      if (!rec) continue
+      const hop: ProvenanceHop = {
+        fromFile: changed,
+        fromSymbol: "__content__",
+        edgeKind: "self_edit",
+        toFile: reader,
+        toSymbol: "__file__",
+      }
+      if (rec.kind === "test_unit" || rec.kind === "test_component") {
+        selfTriggeredTests.add(reader)
+        if (!provenance.has(reader)) provenance.set(reader, [hop])
+      } else if (rec.kind === "test_e2e") {
+        contentForcedE2e.add(reader)
+        if (!provenance.has(reader)) provenance.set(reader, [hop])
+      } else {
+        for (const sym of symsByFileId.get(rec.id) ?? []) {
+          dirtyValueSeeds.add(sym.id)
+          dirtySeedsMeta.push({
+            file: reader,
+            symbol: sym.name,
+            channel: "value",
+          })
         }
       }
     }
@@ -478,7 +753,7 @@ async function analyzeBlastRadiusInternal(
       undefined,
       (srcSymId, _dstSymId, edgeCode) => {
         if (edgeCode !== EDGE_KIND_CODE.value) return true
-        const srcFile = fileById.get(csr.symbolToFile[srcSymId])
+        const srcFile = fileById.get(csr.symbolToFile[srcSymId]!)
         if (!srcFile) return false
         return (
           srcFile.kind === "vue" ||
@@ -504,14 +779,14 @@ async function analyzeBlastRadiusInternal(
       makeEdgeMask(["value", "side_effect", "template_component", "nuxt_auto_import", "reexport"]),
     )
     for (const symId of nonApiReach.visitedSymbols.keys()) {
-      nonApiFileIds.add(csr.symbolToFile[symId])
+      nonApiFileIds.add(csr.symbolToFile[symId]!)
     }
     for (const symId of styleReach.visitedSymbols.keys()) {
-      nonApiFileIds.add(csr.symbolToFile[symId])
+      nonApiFileIds.add(csr.symbolToFile[symId]!)
     }
 
     for (const [symId] of valueReach.visitedSymbols) {
-      const fid = csr.symbolToFile[symId]
+      const fid = csr.symbolToFile[symId]!
       const f = fileById.get(fid)
       if (!f) continue
       impactedFileIds.add(fid)
@@ -525,7 +800,7 @@ async function analyzeBlastRadiusInternal(
     }
 
     for (const [symId] of styleReach.visitedSymbols) {
-      const fid = csr.symbolToFile[symId]
+      const fid = csr.symbolToFile[symId]!
       const f = fileById.get(fid)
       if (!f) continue
       if (!impactedFileIds.has(fid)) styleOnlyFileIds.add(fid)
@@ -537,7 +812,7 @@ async function analyzeBlastRadiusInternal(
     }
 
     for (const [symId] of typeReach.visitedSymbols) {
-      const fid = csr.symbolToFile[symId]
+      const fid = csr.symbolToFile[symId]!
       const f = fileById.get(fid)
       if (!f) continue
       typecheckFilesSet.add(f.path)
@@ -571,7 +846,7 @@ async function analyzeBlastRadiusInternal(
         if (dirtySet.has(curr)) return true
         for (const edge of fwdAdj.get(curr) ?? []) {
           if (!allowedMask[edge.edgeKindCode]) continue
-          const dstFid = csr.symbolToFile[edge.dstSymbolId]
+          const dstFid = csr.symbolToFile[edge.dstSymbolId]!
           if (mockedFiles.has(dstFid)) continue
           if (!visited.has(edge.dstSymbolId)) {
             visited.add(edge.dstSymbolId)
@@ -640,7 +915,7 @@ async function analyzeBlastRadiusInternal(
         if (s.channel === "value" || s.channel === "lifecycle") runtimeImpactedPaths.add(s.file)
       }
       for (const [symId] of valueReach.visitedSymbols) {
-        const f = fileById.get(csr.symbolToFile[symId])
+        const f = fileById.get(csr.symbolToFile[symId]!)
         if (f && (f.kind === "source" || f.kind === "vue")) runtimeImpactedPaths.add(f.path)
       }
       for (const hit of store.getDynamicTestsForTargets([...runtimeImpactedPaths])) {
@@ -672,10 +947,12 @@ async function analyzeBlastRadiusInternal(
       if (impactedFileIds.has(rt.fileId)) {
         impactedRoutes.add(rt.routePattern)
         if (rt.kind === "page") {
-          if (!impactedPageRoutesByWs.has(rt.workspace)) impactedPageRoutesByWs.set(rt.workspace, new Set())
+          if (!impactedPageRoutesByWs.has(rt.workspace))
+            impactedPageRoutesByWs.set(rt.workspace, new Set())
           impactedPageRoutesByWs.get(rt.workspace)!.add(rt.routePattern)
         } else {
-          if (!impactedApiRoutesByWs.has(rt.workspace)) impactedApiRoutesByWs.set(rt.workspace, new Set())
+          if (!impactedApiRoutesByWs.has(rt.workspace))
+            impactedApiRoutesByWs.set(rt.workspace, new Set())
           impactedApiRoutesByWs.get(rt.workspace)!.add(rt.routePattern)
         }
 
@@ -738,7 +1015,8 @@ async function analyzeBlastRadiusInternal(
       }
       for (const f of allFiles) {
         if (!escSet.has(f.workspace)) continue
-        const reason = failOpenReasons.find((r) => r.workspace === f.workspace) ?? failOpenReasons[0]
+        const reason =
+          failOpenReasons.find((r) => r.workspace === f.workspace) ?? failOpenReasons[0]
         if (f.kind === "test_unit") {
           unitTests.add(f.path)
           if (!provenance.has(f.path)) {
@@ -794,14 +1072,20 @@ async function analyzeBlastRadiusInternal(
     for (const fid of impactedFileIds) {
       const f = fileById.get(fid)
       if (!f) continue
-      if (/\/stores\//.test(f.path)) storesByWs.set(f.workspace, (storesByWs.get(f.workspace) ?? 0) + 1)
+      if (/\/stores\//.test(f.path))
+        storesByWs.set(f.workspace, (storesByWs.get(f.workspace) ?? 0) + 1)
       if (f.kind === "vue") compsByWs.set(f.workspace, (compsByWs.get(f.workspace) ?? 0) + 1)
       if (/\/(layouts|middleware)\//.test(f.path)) layoutChangedByWs.set(f.workspace, 1)
     }
     const changedTokens = new Set<string>()
     for (const p of [...changedRelPaths, ...modules, ...components, ...pages]) {
       for (const tok of p.toLowerCase().split(/[^a-z0-9]+/)) {
-        if (tok.length >= 3 && !["apps", "packages", "src", "app", "components", "pages", "index", "vue", "ts"].includes(tok)) {
+        if (
+          tok.length >= 3 &&
+          !["apps", "packages", "src", "app", "components", "pages", "index", "vue", "ts"].includes(
+            tok,
+          )
+        ) {
           changedTokens.add(tok)
         }
       }
@@ -846,7 +1130,10 @@ async function analyzeBlastRadiusInternal(
       }
 
       // If fail-open covers this spec's app -> force must-run
-      if (failOpenScope === "global" || (failOpenScope === "scoped" && escSet.has(spec.workspace))) {
+      if (
+        failOpenScope === "global" ||
+        (failOpenScope === "scoped" && escSet.has(spec.workspace))
+      ) {
         const foVec: E2EFeatureVector = {
           directRouteMatch: 1,
           apiRouteLiveMatch: 0,
@@ -861,7 +1148,14 @@ async function analyzeBlastRadiusInternal(
           sameApp: 1,
           historicalCoFailureRate: 0,
         }
-        const scored = scorer.scoreSpec(spec.filePath, spec.workspace, foVec, ["*"], mustRunThresh, highThresh)
+        const scored = scorer.scoreSpec(
+          spec.filePath,
+          spec.workspace,
+          foVec,
+          ["*"],
+          mustRunThresh,
+          highThresh,
+        )
         scored.probability = 1
         scored.tier = "must-run"
         e2eResults.push(scored)
@@ -883,12 +1177,16 @@ async function analyzeBlastRadiusInternal(
       // Which impacted API routes are mocked by this spec?
       const mockedImpactedApis = new Set<string>()
       for (const apiPat of wsApiRoutes) {
-        const isMocked = spec.mockedApiRoutes.some((m) => matchRoutePattern(apiPat, m) || matchRoutePattern(m, apiPat))
+        const isMocked = spec.mockedApiRoutes.some(
+          (m) => matchRoutePattern(apiPat, m) || matchRoutePattern(m, apiPat),
+        )
         if (isMocked) {
           mockedImpactedApis.add(apiPat)
         } else {
           // Check if spec explicitly calls it live OR visits a page in this app that depends on this API route
-          const liveHit = spec.liveApiRoutes.some((l) => matchRoutePattern(apiPat, l) || matchRoutePattern(l, apiPat))
+          const liveHit = spec.liveApiRoutes.some(
+            (l) => matchRoutePattern(apiPat, l) || matchRoutePattern(l, apiPat),
+          )
           if (liveHit) {
             apiRouteLiveMatch = 1
             matchedRoutes.push(apiPat)
@@ -932,7 +1230,8 @@ async function analyzeBlastRadiusInternal(
       for (const tag of spec.tags) {
         if (changedTokens.has(tag)) overlapCount++
       }
-      const tagDomainOverlap = spec.tags.length > 0 ? Math.min(1, overlapCount / Math.max(2, spec.tags.length / 2)) : 0
+      const tagDomainOverlap =
+        spec.tags.length > 0 ? Math.min(1, overlapCount / Math.max(2, spec.tags.length / 2)) : 0
 
       const sameApp =
         impactedWorkspaces.has(spec.workspace) ||
@@ -972,6 +1271,12 @@ async function analyzeBlastRadiusInternal(
     void pageToApiRoutes
     void apiRoutesByFileId
 
+    for (const r of e2eResults) {
+      if (contentForcedE2e.has(r.specPath)) {
+        r.tier = "must-run"
+        r.probability = Math.max(r.probability, 1)
+      }
+    }
     e2eResults.sort((a, b) => b.probability - a.probability || a.specPath.localeCompare(b.specPath))
     const e2eMs = performance.now() - tE2e0
 

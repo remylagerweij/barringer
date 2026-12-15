@@ -1,0 +1,2 @@
+# Oracle fixtures are hashed byte for byte; a CRLF checkout would change every hash.
+* text=auto eol=lf

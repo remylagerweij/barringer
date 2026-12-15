@@ -53,34 +53,35 @@ export class CsrGraph {
   ): CsrGraph {
     const counts = new Uint32Array(maxSymbolId + 1)
     for (const e of edges) {
-      if (e.dstSymbolId > 0 && e.dstSymbolId <= maxSymbolId && e.srcSymbolId > 0 && e.srcSymbolId <= maxSymbolId) {
-        counts[e.dstSymbolId]++
+      if (
+        e.dstSymbolId > 0 &&
+        e.dstSymbolId <= maxSymbolId &&
+        e.srcSymbolId > 0 &&
+        e.srcSymbolId <= maxSymbolId
+      ) {
+        counts[e.dstSymbolId]!++
       }
     }
 
+    // Incoming edges of symbol i live at revOffsets[i]..revOffsets[i + 1].
     const revOffsets = new Uint32Array(maxSymbolId + 2)
     for (let i = 1; i <= maxSymbolId; i++) {
-      revOffsets[i + 1] = revOffsets[i] + counts[i]
+      revOffsets[i + 1] = revOffsets[i]! + counts[i]!
     }
-    // Note: revOffsets[i]..revOffsets[i+1] stores incoming edges for symbol i, so size maxSymbolId+2:
-    // Fix indexing: for node i in [0..maxSymbolId], start=revOffsets[i], end=revOffsets[i+1]
-    // Wait: revOffsets[0] = 0, revOffsets[1] = 0, revOffsets[2] = counts[1], ...
-    revOffsets.fill(0)
-    for (let i = 1; i <= maxSymbolId; i++) {
-      revOffsets[i + 1] = revOffsets[i] + counts[i]
-    }
-    // Wait: counts[0] is 0, so revOffsets[0]=0, revOffsets[1]=0, revOffsets[2]=counts[1], ..., revOffsets[maxSymbolId+1]=totalEdges.
-    // Then for symbol i (1..maxSymbolId): start = revOffsets[i], end = revOffsets[i+1]! Let's verify:
-    // If i=1: revOffsets[1]=0, revOffsets[2]=counts[1]. Correct!
 
-    const totalEdges = revOffsets[maxSymbolId + 1]
+    const totalEdges = revOffsets[maxSymbolId + 1]!
     const revTargets = new Uint32Array(totalEdges)
     const revEdgeKinds = new Uint8Array(totalEdges)
     const cursor = new Uint32Array(revOffsets)
 
     for (const e of edges) {
-      if (e.dstSymbolId > 0 && e.dstSymbolId <= maxSymbolId && e.srcSymbolId > 0 && e.srcSymbolId <= maxSymbolId) {
-        const pos = cursor[e.dstSymbolId]++
+      if (
+        e.dstSymbolId > 0 &&
+        e.dstSymbolId <= maxSymbolId &&
+        e.srcSymbolId > 0 &&
+        e.srcSymbolId <= maxSymbolId
+      ) {
+        const pos = cursor[e.dstSymbolId]!++
         revTargets[pos] = e.srcSymbolId
         revEdgeKinds[pos] = e.edgeKindCode
       }
@@ -115,8 +116,16 @@ export class CsrGraph {
       header,
       Buffer.from(this.revOffsets.buffer, this.revOffsets.byteOffset, this.revOffsets.byteLength),
       Buffer.from(this.revTargets.buffer, this.revTargets.byteOffset, this.revTargets.byteLength),
-      Buffer.from(this.revEdgeKinds.buffer, this.revEdgeKinds.byteOffset, this.revEdgeKinds.byteLength),
-      Buffer.from(this.symbolToFile.buffer, this.symbolToFile.byteOffset, this.symbolToFile.byteLength),
+      Buffer.from(
+        this.revEdgeKinds.buffer,
+        this.revEdgeKinds.byteOffset,
+        this.revEdgeKinds.byteLength,
+      ),
+      Buffer.from(
+        this.symbolToFile.buffer,
+        this.symbolToFile.byteOffset,
+        this.symbolToFile.byteLength,
+      ),
     ])
     writeFileSync(filePath, buf)
   }
@@ -196,15 +205,15 @@ export class CsrGraph {
     }
 
     while (head < tail) {
-      const dst = queue[head++]
+      const dst = queue[head++]!
       const dist = visitedSymbols.get(dst)!.distance
-      const start = this.revOffsets[dst]
-      const end = this.revOffsets[dst + 1]
+      const start = this.revOffsets[dst]!
+      const end = this.revOffsets[dst + 1]!
       for (let i = start; i < end; i++) {
-        const code = this.revEdgeKinds[i]
+        const code = this.revEdgeKinds[i]!
         if (!allowedEdgeCodes[code]) continue
-        const src = this.revTargets[i]
-        if (blockedFileIds && blockedFileIds.has(this.symbolToFile[src])) continue
+        const src = this.revTargets[i]!
+        if (blockedFileIds && blockedFileIds.has(this.symbolToFile[src]!)) continue
         if (edgeFilter && !edgeFilter(src, dst, code)) continue
         if (!visitedSymbols.has(src)) {
           visitedSymbols.set(src, {

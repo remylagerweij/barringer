@@ -108,10 +108,7 @@ export class ModuleResolver {
       )
     } else {
       const subClean = subpath.slice(2)
-      candidates.push(
-        path.posix.join(wsDir, subClean),
-        path.posix.join(wsDir, "src", subClean),
-      )
+      candidates.push(path.posix.join(wsDir, subClean), path.posix.join(wsDir, "src", subClean))
     }
 
     for (const base of candidates) {
@@ -131,7 +128,12 @@ export class ModuleResolver {
     let resolvedRel: string | null = null
 
     // 1. Direct workspace package resolution (works even without node_modules symlinks)
-    if (!specifier.startsWith(".") && !specifier.startsWith("/") && !specifier.startsWith("~") && !specifier.startsWith("@/")) {
+    if (
+      !specifier.startsWith(".") &&
+      !specifier.startsWith("/") &&
+      !specifier.startsWith("~") &&
+      !specifier.startsWith("@/")
+    ) {
       resolvedRel = this.resolveWorkspaceSpecifier(specifier)
     }
 
@@ -142,7 +144,11 @@ export class ModuleResolver {
       const res = resolver.resolveFileSync(fromAbs, specifier)
       if (res.path) {
         const rel = toPosix(path.relative(this.realRoot, res.path))
-        if (!rel.startsWith("..") && !rel.includes("node_modules/") && this.topology.fileMap.has(rel)) {
+        if (
+          !rel.startsWith("..") &&
+          !rel.includes("node_modules/") &&
+          this.topology.fileMap.has(rel)
+        ) {
           resolvedRel = rel
         }
       }
