@@ -1,0 +1,43 @@
+{
+  "name": "barringer",
+  "private": true,
+  "description": "Sub-second, symbol-level blast-radius analysis and hybrid GBDT E2E test prioritization for Node.js, Vue.js, and Nuxt monorepos.",
+  "license": "MIT",
+  "author": {
+    "name": "Remy Martin Lagerweij",
+    "url": "https://github.com/remylagerweij"
+  },
+  "homepage": "https://github.com/remylagerweij/barringer#readme",
+  "bugs": {
+    "url": "https://github.com/remylagerweij/barringer/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/remylagerweij/barringer.git"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "build": "pnpm --filter barringer build",
+    "test": "pnpm --filter barringer test",
+    "eval": "npx tsx benchmarks/evaluate.ts",
+    "bench": "npx tsx benchmarks/scale-bench.ts",
+    "bench:replay": "npx tsx benchmarks/repo-replay.ts",
+    "changeset": "changeset",
+    "version": "changeset version",
+    "release": "pnpm build && changeset publish"
+  },
+  "devDependencies": {
+    "@changesets/cli": "^3.2.0",
+    "@types/node": "^24.0.0",
+    "@vue/compiler-sfc": "^3.5.47",
+    "barringer": "workspace:*",
+    "oxc-parser": "^0.163.0",
+    "oxc-resolver": "^11.25.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}

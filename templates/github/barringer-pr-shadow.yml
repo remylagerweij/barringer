@@ -1,0 +1,54 @@
+name: Barringer Shadow Audit (Non-Blocking)
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  shadow-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - run: npm ci
+
+      - name: Restore main graph cache (read-only on PR)
+        uses: actions/cache/restore@v4
+        with:
+          path: .barringer
+          key: barringer-main-${{ github.base_ref }}-${{ github.event.pull_request.base.sha }}
+          restore-keys: |
+            barringer-main-
+
+      - name: Compute shadow blast radius
+        run: |
+          npx barringer analyze \
+            --root . \
+            --base "origin/${{ github.base_ref }}" \
+            --head HEAD \
+            --json > shadow-plan.json
+
+      - name: Run full Vitest suite & verify 0 false negatives
+        run: |
+          npx vitest run --reporter=json --outputFile=vitest-actual.json || true
+          node -e '
+            const fs = require("node:fs");
+            const plan = JSON.parse(fs.readFileSync("shadow-plan.json", "utf8"));
+            const actual = JSON.parse(fs.readFileSync("vitest-actual.json", "utf8"));
+            const predicted = new Set([...plan.impacted.unitTests, ...plan.impacted.componentTests]);
+            const failed = actual.testResults
+              .filter(r => r.status === "failed")
+              .map(r => r.name.replace(process.cwd() + "/", ""));
+            const missed = failed.filter(f => !predicted.has(f));
+            console.log(`Predicted: ${predicted.size} | Actual Failed: ${failed.length} | Missed (FN): ${missed.length}`);
+            if (missed.length > 0) {
+              console.error("ZERO-FN SHADOW VIOLATION:", missed);
+              process.exit(1);
+            }
+          '

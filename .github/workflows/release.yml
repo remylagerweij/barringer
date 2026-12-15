@@ -1,0 +1,171 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - 'v*'
+      - '[0-9]*'
+      - 'barringer@*'
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag or version to publish (leave blank to auto-detect latest tag)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+  id-token: write # Required for NPM Trusted Publishing (OIDC Provenance)
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Upgrade npm for OIDC support
+        run: npm install -g npm@11.21.0
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm build
+
+      - name: Create Release PR or Publish
+        id: changesets
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          publish-script: pnpm run release
+          pr-title: "chore: version packages"
+          commit-message: "chore: version packages"
+          create-github-releases: true
+        env:
+          # npm trusted publishing (OIDC) — no NPM_TOKEN needed once configured on npmjs.com
+          NPM_CONFIG_PROVENANCE: true
+
+      - name: Publish Tagged Release to NPM
+        id: publish_tag
+        if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        run: |
+          set -o pipefail
+          RAW_TAG="${{ inputs.tag }}"
+          if [ -z "$RAW_TAG" ] && [ "${{ github.event_name }}" = "release" ]; then
+            RAW_TAG="${{ github.event.release.tag_name }}"
+          fi
+          if [ -z "$RAW_TAG" ] && [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            RAW_TAG="${{ github.ref_name }}"
+          fi
+          if [ -z "$RAW_TAG" ]; then
+            RAW_TAG=$(gh release list --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true)
+          fi
+          if [ -z "$RAW_TAG" ]; then
+            RAW_TAG=$(git describe --tags --abbrev=0 --match "v*" --match "[0-9]*" --match "barringer@*" 2>/dev/null || git tag -l | sort -V | tail -n1)
+          fi
+
+          echo "Resolved raw tag: $RAW_TAG"
+          if [ -z "$RAW_TAG" ]; then
+            echo "::error::No tag found or provided to publish."
+            exit 1
+          fi
+
+          VERSION=$(echo "$RAW_TAG" | sed -E 's/^.*@//' | sed -E 's/^v//')
+          echo "Normalized version: $VERSION"
+
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            echo "Tag '$RAW_TAG' (normalized: '$VERSION') is not a valid semver version. Skipping publish."
+            exit 0
+          fi
+
+          CURRENT_VERSION=$(node -p "require('./packages/barringer/package.json').version")
+          if [ "$CURRENT_VERSION" != "$VERSION" ]; then
+            echo "Updating packages/barringer/package.json from $CURRENT_VERSION to $VERSION"
+            node -e "
+              const fs = require('node:fs');
+              const p = './packages/barringer/package.json';
+              const pkg = JSON.parse(fs.readFileSync(p, 'utf8'));
+              pkg.version = process.argv[1];
+              fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + '\n');
+            " "$VERSION"
+            pnpm build
+          fi
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+          if npm view "barringer@$VERSION" version >/dev/null 2>&1; then
+            echo "Version $VERSION of barringer is already published on npm. Skipping publish."
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          PUBLISH_LOG=$(mktemp)
+          if (cd packages/barringer && npm publish --provenance --access public) 2>&1 | tee "$PUBLISH_LOG"; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          elif grep -qE "E409|EPUBLISHCONFLICT|previously (published|staged) version" "$PUBLISH_LOG"; then
+            echo "Version $VERSION of barringer was already published or staged concurrently."
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          else
+            sleep 5
+            if npm view "barringer@$VERSION" version >/dev/null 2>&1; then
+              echo "Version $VERSION of barringer is confirmed on npm."
+              echo "published=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "::error::npm publish failed for version $VERSION"
+              exit 1
+            fi
+          fi
+        env:
+          NPM_CONFIG_PROVENANCE: true
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push SemVer Tags for GitHub Actions
+        if: steps.changesets.outputs.published == 'true' || steps.publish_tag.outputs.published == 'true'
+        run: |
+          VERSION="${{ steps.publish_tag.outputs.version }}"
+          if [ -z "$VERSION" ]; then
+            VERSION=$(node -p "require('./packages/barringer/package.json').version")
+          fi
+          MAJOR=$(echo "$VERSION" | cut -d. -f1)
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          git tag -fa "v$MAJOR" -m "Release v$VERSION"
+          git push origin "v$MAJOR" --force
+
+          git fetch origin --tags 2>/dev/null || true
+          if ! git rev-parse "refs/tags/v$VERSION" >/dev/null 2>&1; then
+            git tag -a "v$VERSION" -m "Release v$VERSION" || true
+            git push origin "v$VERSION" || true
+          fi
+
+          if ! gh release view "v$VERSION" >/dev/null 2>&1; then
+            gh release create "v$VERSION" --generate-notes --title "v$VERSION"
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

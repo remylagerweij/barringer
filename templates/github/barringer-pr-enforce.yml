@@ -1,0 +1,71 @@
+name: Barringer PR Gate (Enforced)
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      unit_tests: ${{ steps.br.outputs.unit_tests }}
+      component_tests: ${{ steps.br.outputs.component_tests }}
+      e2e_specs: ${{ steps.br.outputs.e2e_specs }}
+      typecheck_workspaces: ${{ steps.br.outputs.typecheck_workspaces }}
+      fail_open: ${{ steps.br.outputs.fail_open }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - uses: actions/cache/restore@v4
+        with:
+          path: .barringer
+          key: barringer-main-${{ github.base_ref }}-${{ github.event.pull_request.base.sha }}
+          restore-keys: |
+            barringer-main-
+      - id: br
+        run: |
+          npx barringer analyze \
+            --root . \
+            --base "origin/${{ github.base_ref }}" \
+            --head HEAD \
+            --json > barringer.json
+          node -e '
+            const fs = require("node:fs");
+            const r = JSON.parse(fs.readFileSync("barringer.json", "utf8"));
+            const e2e = r.e2e.filter(e => e.tier === "must-run" || e.tier === "high-priority").map(e => e.specPath);
+            const out = process.env.GITHUB_OUTPUT;
+            fs.appendFileSync(out, `fail_open=${r.failOpen.scope}\n`);
+            fs.appendFileSync(out, `unit_tests=${r.impacted.unitTests.join(" ")}\n`);
+            fs.appendFileSync(out, `component_tests=${r.impacted.componentTests.join(" ")}\n`);
+            fs.appendFileSync(out, `e2e_specs=${e2e.join(" ")}\n`);
+            fs.appendFileSync(out, `typecheck_workspaces=${r.impacted.typecheckWorkspaces.join(" ")}\n`);
+          '
+
+  test-unit:
+    needs: plan
+    if: ${{ needs.plan.outputs.unit_tests != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx vitest run ${{ needs.plan.outputs.unit_tests }}
+
+  test-e2e:
+    needs: plan
+    if: ${{ needs.plan.outputs.e2e_specs != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx playwright test ${{ needs.plan.outputs.e2e_specs }}

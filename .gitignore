@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.barringer/
+.blast-radius/
+.bench-cache/
+*.db
+*.db-wal
+*.db-shm
+*.csr.bin
+.DS_Store
+coverage/
+packages/barringer/README.md
+packages/barringer/LICENSE

@@ -1,0 +1,47 @@
+name: Barringer Cache & Weekly Model Train
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 3 * * 0"
+
+jobs:
+  update-graph-cache:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - run: npm ci
+
+      - name: Restore previous main graph cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .barringer
+          key: barringer-main-${{ github.sha }}
+          restore-keys: |
+            barringer-main-
+
+      - name: Incremental sync (or parallel cold build on cache miss)
+        run: npx barringer sync --root . --git-hint
+
+      - name: Import durable co-failure history & retrain E2E GBDT (optional)
+        if: ${{ vars.BARRINGER_HISTORY_URL != '' }}
+        run: |
+          curl -fsSL "${{ vars.BARRINGER_HISTORY_URL }}" -o cofailures.jsonl || true
+          if [ -s cofailures.jsonl ]; then
+            npx barringer import-history --root . --in cofailures.jsonl
+            npx barringer train --root .
+          fi
+
+      - name: Save main graph cache
+        uses: actions/cache/save@v4
+        with:
+          path: .barringer
+          key: barringer-main-${{ github.sha }}

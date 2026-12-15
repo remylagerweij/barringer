@@ -1,0 +1,87 @@
+{
+  "name": "barringer",
+  "version": "1.0.0",
+  "description": "Sub-second, symbol-level blast-radius analysis, continuous SQLite+CSR dependency graph, and hybrid GBDT E2E prioritization for Node.js, Vue.js, and Nuxt monorepos.",
+  "keywords": [
+    "barringer",
+    "blast-radius",
+    "impact-analysis",
+    "test-selection",
+    "monorepo",
+    "vue",
+    "vue3",
+    "vuejs",
+    "nuxt",
+    "nuxt4",
+    "nitro",
+    "prisma",
+    "vitest",
+    "playwright",
+    "oxc",
+    "ast",
+    "dependency-graph",
+    "sqlite",
+    "csr",
+    "gbdt",
+    "ci-cd",
+    "github-actions"
+  ],
+  "author": {
+    "name": "Remy Martin Lagerweij",
+    "url": "https://github.com/remylagerweij"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/remylagerweij/barringer#readme",
+  "bugs": {
+    "url": "https://github.com/remylagerweij/barringer/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/remylagerweij/barringer.git",
+    "directory": "packages/barringer"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "bin": {
+    "barringer": "./dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./api": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && chmod +x dist/cli.js",
+    "prepublishOnly": "npm run build",
+    "prepack": "node -e \"const fs=require('node:fs');fs.copyFileSync('../../README.md','README.md');fs.copyFileSync('../../LICENSE','LICENSE');\"",
+    "postpack": "node -e \"const fs=require('node:fs');fs.rmSync('README.md',{force:true});fs.rmSync('LICENSE',{force:true});\"",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@vue/compiler-sfc": "^3.5.47",
+    "oxc-parser": "^0.163.0",
+    "oxc-resolver": "^11.25.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "lab-monorepo",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "test:unit": "turbo run test:unit",
+    "test:component": "turbo run test:component",
+    "test:e2e": "playwright test"
+  }
+}
