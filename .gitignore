@@ -9,5 +9,3 @@ dist/
 *.csr.bin
 .DS_Store
 coverage/
-packages/barringer/README.md
-packages/barringer/LICENSE

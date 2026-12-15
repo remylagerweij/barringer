@@ -1,6 +1,6 @@
 {
   "name": "barringer",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Sub-second, symbol-level blast-radius analysis, continuous SQLite+CSR dependency graph, and hybrid GBDT E2E prioritization for Node.js, Vue.js, and Nuxt monorepos.",
   "keywords": [
     "barringer",
@@ -53,7 +53,7 @@
     "access": "public"
   },
   "bin": {
-    "barringer": "./dist/cli.js"
+    "barringer": "dist/cli.js"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -71,7 +71,6 @@
     "build": "tsc -p tsconfig.json && chmod +x dist/cli.js",
     "prepublishOnly": "npm run build",
     "prepack": "node -e \"const fs=require('node:fs');fs.copyFileSync('../../README.md','README.md');fs.copyFileSync('../../LICENSE','LICENSE');\"",
-    "postpack": "node -e \"const fs=require('node:fs');fs.rmSync('README.md',{force:true});fs.rmSync('LICENSE',{force:true});\"",
     "test": "vitest run"
   },
   "dependencies": {
