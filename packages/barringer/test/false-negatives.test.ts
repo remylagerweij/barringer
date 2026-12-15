@@ -519,7 +519,12 @@ describe("graph freshness", () => {
       headRef: head,
     })
     expect(res.impacted.unitTests).toContain("packages/ui/test/Price.test.ts")
-    expect(new GraphStore(db).getGraphHead()).toBe(head)
+    const store = new GraphStore(db)
+    try {
+      expect(store.getGraphHead()).toBe(head)
+    } finally {
+      store.close()
+    }
   })
 
   it("fails open globally when the head ref is not the checked-out commit", async () => {
