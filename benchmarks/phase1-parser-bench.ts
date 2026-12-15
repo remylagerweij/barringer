@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite"
 import { parseSync } from "oxc-parser"
 import { ResolverFactory } from "oxc-resolver"
 import { parse as parseSfc } from "@vue/compiler-sfc"
-import ts from "typescript"
+import ts from "typescript-js-api"
 
 function generateSampleTs(index: number): string {
   return `

@@ -17,11 +17,9 @@ jobs:
     name: Format, types and package
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -41,14 +39,12 @@ jobs:
         node-version: [24]
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
+      - uses: pnpm/action-setup@v6
 
       - name: Setup Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
           cache: pnpm
@@ -63,7 +59,7 @@ jobs:
         run: pnpm test:coverage
 
       - name: Validate the oracle manifest
-        run: npx vitest run fixtures/blast-radius-lab/oracle/validate-oracle.test.ts
+        run: pnpm test:oracle-manifest
 
       - name: Run 86-scenario ground-truth oracle audit
         if: matrix.os == 'ubuntu-latest'
