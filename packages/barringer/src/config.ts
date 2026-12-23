@@ -2,6 +2,32 @@ import { existsSync, readFileSync } from "node:fs"
 import path from "node:path"
 import type { BlastRadiusConfig } from "./types.js"
 
+/** App-wide Nuxt runtime files; `appShellFailOpen` decides what a change to one selects. */
+const APP_SHELL_PATTERNS = [
+  /^(?:apps|packages)\/[^/]+\/(?:app\/)?plugins\//,
+  /^(?:apps|packages)\/[^/]+\/(?:app\/)?app\.vue$/,
+  /^(?:apps|packages)\/[^/]+\/(?:app\/)?layouts\//,
+]
+
+export function isAppShellFile(relPath: string): boolean {
+  return APP_SHELL_PATTERNS.some((re) => re.test(relPath))
+}
+
+/** Identifies the settings that decide how files are classified, and so what the graph holds. */
+export function classificationKey(config: BlastRadiusConfig): string {
+  return JSON.stringify([
+    [
+      config.globalFailOpenPatterns,
+      config.scopedFailOpenPatterns,
+      config.docIgnorePatterns,
+      config.testUnitPatterns,
+      config.testComponentPatterns,
+      config.testE2ePatterns,
+    ].map((list) => list.map(String)),
+    config.ignoreDirNames,
+  ])
+}
+
 export const DEFAULT_CONFIG: BlastRadiusConfig = {
   globalFailOpenPatterns: [
     /^package\.json$/,
@@ -27,12 +53,11 @@ export const DEFAULT_CONFIG: BlastRadiusConfig = {
     /^(?:apps|packages)\/[^/]+\/playwright(\.[^/]+)?\.config\.(ts|js|mjs|cjs)$/,
     /^(?:apps|packages)\/[^/]+\/tsconfig(\..+)?\.json$/,
     /^(?:apps|packages)\/[^/]+\/(?:app\/)?middleware\/.*\.global\.(ts|js|mjs)$/,
-    /^(?:apps|packages)\/[^/]+\/(?:app\/)?plugins\//,
-    /^(?:apps|packages)\/[^/]+\/(?:app\/)?app\.vue$/,
-    /^(?:apps|packages)\/[^/]+\/(?:app\/)?layouts\//,
+    ...APP_SHELL_PATTERNS,
     /^(?:apps|packages)\/[^/]+\/(?:prisma\/migrations|supabase)\//,
   ],
   scopedWorkspaceRules: [],
+  appShellFailOpen: "all",
   docIgnorePatterns: [
     /(^|\/)node_modules\//,
     /^\.barringer\//,
@@ -115,6 +140,11 @@ export async function loadConfig(
           )
           .map((r) => ({ pattern: new RegExp(r.pattern), workspaces: r.workspaces.map(String) }))
       : DEFAULT_CONFIG.scopedWorkspaceRules
+    const appShellFailOpen = raw.appShellFailOpen === "e2e" ? "e2e" : "all"
+    const scopedDefaults =
+      appShellFailOpen === "e2e"
+        ? DEFAULT_CONFIG.scopedFailOpenPatterns.filter((re) => !APP_SHELL_PATTERNS.includes(re))
+        : DEFAULT_CONFIG.scopedFailOpenPatterns
 
     return {
       ...DEFAULT_CONFIG,
@@ -123,10 +153,11 @@ export async function loadConfig(
         ...extraGlobal,
       ],
       scopedFailOpenPatterns: [
-        ...toRegexList(raw.scopedFailOpenPatterns, DEFAULT_CONFIG.scopedFailOpenPatterns),
+        ...toRegexList(raw.scopedFailOpenPatterns, scopedDefaults),
         ...extraScoped,
       ],
       scopedWorkspaceRules,
+      appShellFailOpen,
       docIgnorePatterns: [
         ...toRegexList(raw.docIgnorePatterns, DEFAULT_CONFIG.docIgnorePatterns),
         ...extraIgnore,

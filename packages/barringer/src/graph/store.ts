@@ -19,7 +19,7 @@ import {
 import type { DiscoveredFile, RepoTopology } from "../workspace/discovery.js"
 import { CsrGraph, type CsrEdgeInput } from "./csr.js"
 
-export const GRAPH_SCHEMA_VERSION = "5"
+export const GRAPH_SCHEMA_VERSION = "6"
 
 function matchApiRoutePattern(callRoute: string, definedPattern: string): boolean {
   if (callRoute === definedPattern) return true
@@ -209,9 +209,15 @@ export class GraphStore {
     return this.getMeta("graph_head_sha")
   }
 
-  private recordGraphHead(repoRoot: string): void {
-    const sha = resolveCommit(repoRoot, "HEAD")
+  /** The config settings the stored files were classified with. */
+  getClassification(): string | null {
+    return this.getMeta("classification")
+  }
+
+  private recordGraphHead(topology: RepoTopology): void {
+    const sha = resolveCommit(topology.repoRoot, "HEAD")
     if (sha) this.setMeta("graph_head_sha", sha)
+    if (topology.classification) this.setMeta("classification", topology.classification)
   }
 
   getMeta(key: string): string | null {
@@ -239,7 +245,7 @@ export class GraphStore {
   ): { reparsedCount: number; deletedCount: number; generation: number } {
     const plan = this.prepareSyncPlan(topology, options)
     if (!plan) {
-      this.recordGraphHead(topology.repoRoot)
+      this.recordGraphHead(topology)
       return {
         reparsedCount: 0,
         deletedCount: 0,
@@ -252,7 +258,7 @@ export class GraphStore {
       topology.nitroAutoImports,
     )
     const res = this.commitSyncPlan(topology, plan, rawParsed, options)
-    this.recordGraphHead(topology.repoRoot)
+    this.recordGraphHead(topology)
     return res
   }
 
@@ -266,7 +272,7 @@ export class GraphStore {
   }> {
     const plan = this.prepareSyncPlan(topology, options)
     if (!plan) {
-      this.recordGraphHead(topology.repoRoot)
+      this.recordGraphHead(topology)
       return {
         reparsedCount: 0,
         deletedCount: 0,
@@ -279,7 +285,7 @@ export class GraphStore {
       topology.nitroAutoImports,
     )
     const res = this.commitSyncPlan(topology, plan, rawParsed, options)
-    this.recordGraphHead(topology.repoRoot)
+    this.recordGraphHead(topology)
     return res
   }
 
@@ -321,7 +327,8 @@ export class GraphStore {
         if (df) toParse.push(df)
       }
       for (const df of topology.files) {
-        if (!existingByPath.has(df.relPath) && !hintSet.has(df.relPath)) {
+        const known = existingByPath.get(df.relPath)
+        if (known?.kind !== df.kind && !hintSet.has(df.relPath)) {
           toParse.push(df)
         }
       }
@@ -1423,6 +1430,22 @@ export class GraphStore {
         )
         .get(fileId, fileId) !== undefined
     )
+  }
+
+  /** Files each file imports or re-exports from. */
+  getImportTargets(): Map<number, Set<number>> {
+    const rows = this.db
+      .prepare(
+        "SELECT src_file_id AS src, target_file_id AS dst FROM raw_imports UNION SELECT src_file_id, target_file_id FROM raw_reexports",
+      )
+      .all() as Array<{ src: number; dst: number }>
+    const out = new Map<number, Set<number>>()
+    for (const { src, dst } of rows) {
+      const targets = out.get(Number(src))
+      if (targets) targets.add(Number(dst))
+      else out.set(Number(src), new Set([Number(dst)]))
+    }
+    return out
   }
 
   getContentRefs(): Array<{

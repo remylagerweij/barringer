@@ -72,7 +72,8 @@ Add `.barringer/` to your repository's `.gitignore`, then add scripts to your `p
 - 🎯 **Tri-Channel Symbol Precision (`valueHash`, `typeHash`, `styleHash`):** Ignores comments, formatting, and whitespace completely. Type-only edits route to `typecheck` alone; CSS/`<style>` edits isolate `component` + E2E specs; barrel re-exports (`export *`) and private helpers never leak unrelated exports.
 - 🛡️ **Transitive `vi.mock()` Verification:** Forward-verifies test reachability around full `vi.mock()` / `jest.mock()` boundaries to prune false-positive unit tests while keeping `importOriginal`, `vi.spyOn`, and unmocked diamond branches active.
 - 🧠 **Hybrid GBDT Decision Layer:** A pure-TypeScript Gradient Boosted Decision Tree scores grey-zone Playwright E2E specs (`must-run`, `high-priority`, `low-priority`) with exact Saabas per-feature attribution in `barringer explain` — and **never** overrides or drops deterministic edges.
-- 📂 **Content Reads, Not Just Imports:** Tests and sources that read a path without importing it (`import.meta.glob`, `new URL(…, import.meta.url)`, literal `fs`/`path` arguments, repo-path literals in tests, paths read by a Vitest/Vite/Playwright config and the modules it imports) are selected when that path changes, including `.md`, `.svg` and `.png` files. Screenshot baselines map to their spec.
+- 📂 **Content Reads, Not Just Imports:** Tests and sources that read a path without importing it (`import.meta.glob`, `new URL(…, import.meta.url)`, literal `fs`/`path` arguments, repo-path literals in tests, paths read by a Vitest/Vite/Playwright config and the modules it imports) are selected when that path changes, including `.md`, `.svg` and `.png` files. Screenshot baselines and snapshots map to their spec. A changed data file (`.json`, `.sql`, …) selects its readers when every mention of it in the repo is a read Barringer understands, and fails open for its workspace otherwise.
+- 🧭 **Routes an E2E Spec Really Opens:** `goto`, `request.*`, `fetch` and `waitForURL` paths are followed through constants, templates, tables of cases and the helpers a spec imports. A spec whose path is only known at run time always runs when its app's code is affected.
 - 🔄 **Graph Always Matches the Head:** `analyze --base --head` syncs a graph cached at another commit before analysing, diffs from the merge-base, and fails open globally when `--head` is not checked out.
 - 🚦 **Two-Tier Fail-Open Safety:** Lockfiles, root `package.json`, `turbo.json`, `.env`, and CI workflows escalate globally; workspace `nuxt.config.*`, `vitest.config.*`, `app/plugins/**`, `app/middleware/*.global.*`, `prisma/migrations/**`, syntax errors, and dynamic `import(expr)` escalate only the owning workspace and its reverse dependents.
 - 📈 **Dynamic V8/Istanbul Coverage Overlay:** `ingest-coverage` unions per-test runtime coverage edges on top of static graph traversal on runtime diffs (while still ignoring comments, formatting, and type-only changes).
@@ -181,6 +182,10 @@ Replayed across **200 real historical commits** on a 6,240-file production Nuxt 
 
 ### 6. Ground-Truth CI Failure Replay on public repositories
 
+`bench:mutation --repo <throwaway worktree> --mutants mutants.json --suites suites.json` applies one source mutation at a time, runs the listed Vitest suites in full and reports every failing file the plan did not select. A failure counts only when it repeats twice on its own and passes without the mutant. `--replan report.json` judges a changed engine or config against earlier results without running the suites again.
+
+`bench:shadow-replay --repo <path> --artifacts <dir>` re-plans stored CI runs at their own commit, once per `--variant name=config.json`, and compares each plan with the stored one and with the files CI saw fail.
+
 `bench:collect-ci-failures --repo owner/name` reads the failed GitHub Actions runs of a public repository, one log per run, and writes the failing test files per commit for `bench:failure-replay`. Scheduled runs are skipped (they test new upstream code, not a diff), and a missed file that also fails on 3 or more other commits is marked `recurring`: a flake or an environment failure, not an escape.
 
 | Repository      | First failures | Selected | Missed (all `recurring` or unrelated to the diff) | Unresolved |
@@ -247,6 +252,27 @@ Customize fail-open rules, doc ignores, custom workspace routing, and E2E probab
   "e2eHighThreshold": 0.35
 }
 ```
+
+| Option                                                                  | Effect                                                                                                                                                                                              |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `extraGlobalFailOpenPatterns`                                           | **Adds** to the built-in patterns that select every test in the repo.                                                                                                                               |
+| `extraScopedFailOpenPatterns`                                           | **Adds** to the built-in patterns that select every test of the file's workspace and the workspaces that depend on it.                                                                              |
+| `globalFailOpenPatterns`, `scopedFailOpenPatterns`, `docIgnorePatterns` | **Replace** the built-in list. Anything you leave out is no longer covered, including patterns added in later releases.                                                                             |
+| `appShellFailOpen`                                                      | What a changed `app.vue`, `plugins/**` or `layouts/**` selects. `"all"` (default): every test of the affected workspaces. `"e2e"`: every E2E spec, while unit and component tests follow the graph. |
+| `scopedWorkspaceRules`                                                  | Files matching `pattern` select every test of the listed `workspaces` and their dependents.                                                                                                         |
+| `extraDocIgnorePatterns`                                                | **Adds** files that select nothing, unless a test or source reads them.                                                                                                                             |
+
+**`scopedWorkspaceRules` runs before every fail-open rule.** The first matching rule decides, so a rule also overrides `globalFailOpenPatterns`. With `"workspaces": []` a matching file selects nothing by itself:
+
+```json
+{ "pattern": "^\\.github/workflows/nightly-report\\.yml$", "workspaces": [] }
+```
+
+Use an empty list only for files that cannot change the outcome of a test, a typecheck or a build, and keep the pattern anchored: a pattern that is too wide hides real failures without a warning. Tests that read a matching file are still selected.
+
+**`appShellFailOpen: "e2e"`** relies on tests importing the app shell they exercise. Keep the default when component tests mount pages through a full Nuxt runtime (`mountSuspended`, `@nuxt/test-utils`), because that runtime loads `app.vue` and the plugins without an import. An explicit `scopedFailOpenPatterns` list is used as written.
+
+A graph remembers the config it was built with. Analysing with another one resyncs the files that are classified differently.
 
 ---
 

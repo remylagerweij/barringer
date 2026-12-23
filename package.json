@@ -27,6 +27,8 @@
     "bench": "tsx benchmarks/scale-bench.ts",
     "bench:replay": "tsx benchmarks/repo-replay.ts",
     "bench:failure-replay": "tsx benchmarks/failure-replay.ts",
+    "bench:mutation": "tsx benchmarks/repo-mutation-oracle.ts",
+    "bench:shadow-replay": "tsx benchmarks/shadow-replay.ts",
     "bench:collect-ci-failures": "tsx benchmarks/collect-ci-failures.ts",
     "changeset": "changeset",
     "version": "changeset version",
