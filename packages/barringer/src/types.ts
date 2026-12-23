@@ -89,6 +89,12 @@ export interface BlastRadiusConfig {
   globalFailOpenPatterns: RegExp[]
   scopedFailOpenPatterns: RegExp[]
   scopedWorkspaceRules: ScopedWorkspaceRule[]
+  /**
+   * What a changed app shell file (`app.vue`, `plugins/`, `layouts/`) selects: every test of the
+   * workspaces it can affect (`all`), or every E2E spec, with unit and component tests following
+   * the graph (`e2e`).
+   */
+  appShellFailOpen: "all" | "e2e"
   docIgnorePatterns: RegExp[]
   ignoreDirNames: string[]
   e2eHighThreshold: number
@@ -102,6 +108,8 @@ export interface FailOpenTrigger {
   scope: "none" | "scoped" | "global"
   reasons: Array<{ file: string; rule: string; workspace?: string }>
   escalatedWorkspaces: string[]
+  /** Workspaces whose E2E specs all run although their other tests follow the graph. */
+  e2eEscalatedWorkspaces: string[]
 }
 
 export interface ProvenanceHop {

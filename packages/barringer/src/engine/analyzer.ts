@@ -1,9 +1,9 @@
 import { performance } from "node:perf_hooks"
 import path from "node:path"
-import { loadConfig } from "../config.js"
-import { readFileSync } from "node:fs"
+import { classificationKey, isAppShellFile, loadConfig } from "../config.js"
+import { existsSync, readFileSync } from "node:fs"
 import { parseSync } from "oxc-parser"
-import { collectContentRefs, contentRefPatterns } from "../parser/content-refs.js"
+import { collectContentRefs, contentRefPatterns, isRepoRootUrl } from "../parser/content-refs.js"
 import {
   getChangedFiles,
   mergeBase,
@@ -11,9 +11,12 @@ import {
   resolveCommit,
   type GitChangedFile,
 } from "../git/diff.js"
+import { createDataReaderLookup, snapshotOwner } from "./data-readers.js"
+import { collectShellImpact, createE2eNavigator, withNestedPages } from "./e2e-scope.js"
 import { CsrGraph } from "../graph/csr.js"
 import { GraphStore } from "../graph/store.js"
 import { E2eScorer, matchRoutePattern } from "../ml/e2e-scorer.js"
+import { visitedRouteMatches } from "../parser/e2e-routes.js"
 import { extractFileFacts } from "../parser/extract.js"
 import {
   EDGE_KIND_CODE,
@@ -150,15 +153,52 @@ function usesRunnerCommands(absRoot: string, rel: string): boolean {
   }
 }
 
+/** Path literals in a test and everything it imports: what it can hand to a runner command. */
+function pathsNamedBy(
+  absRoot: string,
+  testId: number,
+  fileById: Map<number, { path: string }>,
+  importTargets: Map<number, Set<number>>,
+): Set<string> {
+  const out = new Set<string>()
+  const seen = new Set([testId])
+  for (const id of seen) {
+    const file = fileById.get(id)
+    if (!file) continue
+    let code = ""
+    try {
+      code = readFileSync(path.join(absRoot, file.path), "utf8")
+    } catch {
+      continue
+    }
+    for (const m of code.matchAll(/["'`]([\w@.-]+(?:\/[\w@.[\]-]+)+)\/?["'`]/g))
+      if (!m[1]!.startsWith(".") && !m[1]!.startsWith("@")) out.add(m[1]!)
+    // The fixed part of a composed path names the directory it reads from.
+    for (const m of code.matchAll(/`([\w@.-]+(?:\/[\w@.[\]-]+)*)\/[^`$/]*\$\{/g)) out.add(m[1]!)
+    for (const next of importTargets.get(id) ?? []) seen.add(next)
+  }
+  return out
+}
+
 // Playwright configs feed E2E, which the scorer covers; only Vitest/Vite inputs are unit/component inputs.
 const RUNNER_CONFIG = /(?:^|\/)(?:vitest|vite)(?:\.[^/]+)?\.config\.(?:ts|mts|js|mjs|cjs)$/
+
+interface RunnerConfigRef {
+  configPath: string
+  workspace: string
+  /** The config itself or the local module it imports that holds the path. */
+  source: string
+  re: RegExp
+}
 
 /** Test-runner configs that read other paths (commands, plugins, globs) make those paths test inputs. */
 function collectRunnerConfigRefs(
   absRoot: string,
   topology: RepoTopology,
-): Array<{ configPath: string; workspace: string; re: RegExp }> {
-  const out: Array<{ configPath: string; workspace: string; re: RegExp }> = []
+): { refs: RunnerConfigRef[]; readsAnyPath: Map<string, string> } {
+  const out: RunnerConfigRef[] = []
+  // Workspaces whose runner holds the repo root, so a command can open any path a test hands it.
+  const readsAnyPath = new Map<string, string>()
   for (const f of topology.files) {
     if (!RUNNER_CONFIG.test(f.relPath) || f.workspace === ".") continue
     const wsRoot = topology.workspaces.get(f.workspace)?.rootDir ?? "."
@@ -177,10 +217,12 @@ function collectRunnerConfigRefs(
       }
       const parsed = parseSync(rel, code)
       for (const lit of collectContentRefs(parsed.program, "config")) {
+        if (isRepoRootUrl(lit, rel)) readsAnyPath.set(f.workspace, f.relPath)
         for (const pattern of contentRefPatterns(lit, rel, wsRoot)) {
           out.push({
             configPath: f.relPath,
             workspace: f.workspace,
+            source: rel,
             re: new RegExp(pattern),
           })
         }
@@ -201,7 +243,7 @@ function collectRunnerConfigRefs(
       }
     }
   }
-  return out
+  return { refs: out, readsAnyPath }
 }
 
 async function analyzeBlastRadiusInternal(
@@ -251,11 +293,15 @@ async function analyzeBlastRadiusInternal(
         : checkedOutSha
     const headNotCheckedOut =
       Boolean(diffRes.headRef) && !options.skipSync && headSha !== null && headSha !== checkedOutSha
+    // A graph built with another config holds other files as code, whatever commit it is at.
+    const classifiedDifferently =
+      existingGen > 0 && store.getClassification() !== classificationKey(config)
     const graphStale =
-      !options.skipSync &&
-      !options.changedFilesOverride &&
-      existingGen > 0 &&
-      store.getGraphHead() !== checkedOutSha
+      classifiedDifferently ||
+      (!options.skipSync &&
+        !options.changedFilesOverride &&
+        existingGen > 0 &&
+        store.getGraphHead() !== checkedOutSha)
     const topology =
       options.topology ??
       (!needsFullDiscovery && !graphStale && existingGen > 0
@@ -352,6 +398,7 @@ async function analyzeBlastRadiusInternal(
       scope: "none",
     }
     const scopedFailOpenWorkspaces = new Set<string>()
+    const e2eFailOpenWorkspaces = new Set<string>()
 
     const dirtyValueSeeds = new Set<number>()
     const dirtyTypeSeeds = new Set<number>()
@@ -377,7 +424,16 @@ async function analyzeBlastRadiusInternal(
 
     const contentRefs = store.getContentRefs().map((r) => ({ ...r, re: new RegExp(r.pattern) }))
     const contentHits = new Map<string, string>()
-    const runnerConfigRefs = collectRunnerConfigRefs(absRoot, topology)
+    const { refs: runnerConfigRefs, readsAnyPath } = collectRunnerConfigRefs(absRoot, topology)
+    const findDataReaders = createDataReaderLookup({
+      absRoot,
+      topology,
+      fileByPath,
+      fileById,
+      contentRefs,
+      runnerRefs: runnerConfigRefs,
+      importTargets: () => store.getImportTargets(),
+    })
     const runnerInputHits = new Map<string, { configPath: string; changed: string }>()
 
     for (const ch of diffRes.changes) {
@@ -386,7 +442,7 @@ async function analyzeBlastRadiusInternal(
         if (ref.filePath !== rel && !contentHits.has(ref.filePath) && ref.re.test(rel))
           contentHits.set(ref.filePath, rel)
       }
-      const baselineOwner = screenshotBaselineOwner(rel)
+      const baselineOwner = screenshotBaselineOwner(rel) ?? snapshotOwner(rel)
       if (baselineOwner && !contentHits.has(baselineOwner)) contentHits.set(baselineOwner, rel)
       for (const ref of runnerConfigRefs) {
         if (ref.configPath !== rel && ref.re.test(rel) && !runnerInputHits.has(ref.workspace))
@@ -399,7 +455,7 @@ async function analyzeBlastRadiusInternal(
         continue
       }
 
-      // Custom scoped workspace rules (e.g., supabase/** -> apps/md-platform)
+      // Custom scoped workspace rules (e.g., supabase/** -> apps/web)
       const customRule = config.scopedWorkspaceRules.find((r) => r.pattern.test(rel))
       if (customRule) {
         for (const targetWs of customRule.workspaces) {
@@ -444,7 +500,14 @@ async function analyzeBlastRadiusInternal(
         continue
       }
 
+      if (config.appShellFailOpen === "e2e" && isAppShellFile(rel)) e2eFailOpenWorkspaces.add(ws)
+
       if (kind === "other") {
+        const readers = findDataReaders(rel)
+        if (readers) {
+          for (const reader of readers) if (!contentHits.has(reader)) contentHits.set(reader, rel)
+          continue
+        }
         // Unknown non-source asset inside a workspace -> scoped fail-open
         markWorkspaceFailOpen(ws, rel, "unmapped_workspace_file")
         continue
@@ -641,6 +704,25 @@ async function analyzeBlastRadiusInternal(
       }
     }
 
+    // A runner that reads a whole workspace (it builds or type-checks it) also depends on that
+    // workspace's dependencies.
+    for (const ref of runnerConfigRefs) {
+      if (runnerInputHits.has(ref.workspace)) continue
+      for (const [ws, info] of topology.workspaces) {
+        if (ws === "." || ws === ref.workspace || !ref.re.test(`${info.rootDir}/package.json`))
+          continue
+        const changed = changedRelPaths.find((rel) => {
+          const from = inferWorkspace(rel)
+          return (
+            from !== "." &&
+            expandReverseWorkspaceDeps(new Set([from]), topology.reverseWorkspaceDeps).includes(ws)
+          )
+        })
+        if (changed !== undefined)
+          runnerInputHits.set(ref.workspace, { configPath: ref.configPath, changed })
+      }
+    }
+
     // A config's reads reach a test through its custom browser commands, so only command users read them.
     for (const [ws, hit] of runnerInputHits) {
       for (const f of allFiles) {
@@ -658,6 +740,36 @@ async function analyzeBlastRadiusInternal(
             },
           ])
         }
+      }
+    }
+
+    const importTargets = store.getImportTargets()
+    for (const [ws, configPath] of readsAnyPath) {
+      for (const f of allFiles) {
+        if (f.workspace !== ws || (f.kind !== "test_unit" && f.kind !== "test_component")) continue
+        if (selfTriggeredTests.has(f.path) || !usesRunnerCommands(absRoot, f.path)) continue
+        const named = [...pathsNamedBy(absRoot, f.id, fileById, importTargets)].filter(
+          (p) =>
+            changedRelPaths.includes(p) ||
+            existsSync(path.join(absRoot, p)) ||
+            existsSync(path.join(absRoot, ws, p)),
+        )
+        const changed = changedRelPaths.find(
+          (rel) =>
+            named.length === 0 ||
+            named.some((p) => [p, `${ws}/${p}`].some((n) => rel === n || rel.startsWith(`${n}/`))),
+        )
+        if (changed === undefined) continue
+        selfTriggeredTests.add(f.path)
+        provenance.set(f.path, [
+          {
+            fromFile: changed,
+            fromSymbol: "__runner_input__",
+            edgeKind: "self_edit",
+            toFile: configPath,
+            toSymbol: "__file__",
+          },
+        ])
       }
     }
 
@@ -743,6 +855,12 @@ async function analyzeBlastRadiusInternal(
       scope: failOpenScope,
       reasons: failOpenReasons,
       escalatedWorkspaces,
+      e2eEscalatedWorkspaces:
+        failOpenScope === "global"
+          ? []
+          : expandReverseWorkspaceDeps(e2eFailOpenWorkspaces, topology.reverseWorkspaceDeps).filter(
+              (ws) => !escalatedWorkspaces.includes(ws),
+            ),
     }
 
     // 6. Reverse BFS on CSR per channel
@@ -798,6 +916,8 @@ async function analyzeBlastRadiusInternal(
         provenance.set(f.path, reconstructChain(symId, valueReach.visitedSymbols, symMap, csr))
       }
     }
+
+    const valueReachedFileIds = new Set(impactedFileIds)
 
     for (const [symId] of styleReach.visitedSymbols) {
       const fid = csr.symbolToFile[symId]!
@@ -939,18 +1059,13 @@ async function analyzeBlastRadiusInternal(
 
     const allRoutes = store.getRoutes()
     const impactedRoutes = new Set<string>()
-    const impactedPageRoutesByWs = new Map<string, Set<string>>()
     const impactedApiRoutesByWs = new Map<string, Set<string>>()
     const routeMinDistByWs = new Map<string, Map<string, number>>()
 
     for (const rt of allRoutes) {
       if (impactedFileIds.has(rt.fileId)) {
         impactedRoutes.add(rt.routePattern)
-        if (rt.kind === "page") {
-          if (!impactedPageRoutesByWs.has(rt.workspace))
-            impactedPageRoutesByWs.set(rt.workspace, new Set())
-          impactedPageRoutesByWs.get(rt.workspace)!.add(rt.routePattern)
-        } else {
+        if (rt.kind === "api") {
           if (!impactedApiRoutesByWs.has(rt.workspace))
             impactedApiRoutesByWs.set(rt.workspace, new Set())
           impactedApiRoutesByWs.get(rt.workspace)!.add(rt.routePattern)
@@ -1061,21 +1176,26 @@ async function analyzeBlastRadiusInternal(
     const e2eResults: E2EScoreResult[] = []
 
     const hasAnyRuntimeOrStyleImpact =
-      dirtyValueSeeds.size > 0 || dirtyStyleSeeds.size > 0 || failOpenScope !== "none"
+      dirtyValueSeeds.size > 0 ||
+      dirtyStyleSeeds.size > 0 ||
+      failOpenScope !== "none" ||
+      failOpen.e2eEscalatedWorkspaces.length > 0
     const styleOnlyChange =
       dirtyValueSeeds.size === 0 && dirtyStyleSeeds.size > 0 && failOpenScope === "none" ? 1 : 0
 
     // Precompute app-level metrics
     const storesByWs = new Map<string, number>()
     const compsByWs = new Map<string, number>()
-    const layoutChangedByWs = new Map<string, number>()
+    // Workspaces with application code, not only tests, in the blast radius.
+    const runtimeTouchedWs = new Set<string>()
     for (const fid of impactedFileIds) {
       const f = fileById.get(fid)
       if (!f) continue
       if (/\/stores\//.test(f.path))
         storesByWs.set(f.workspace, (storesByWs.get(f.workspace) ?? 0) + 1)
       if (f.kind === "vue") compsByWs.set(f.workspace, (compsByWs.get(f.workspace) ?? 0) + 1)
-      if (/\/(layouts|middleware)\//.test(f.path)) layoutChangedByWs.set(f.workspace, 1)
+      if (f.kind === "source" || f.kind === "vue" || f.kind === "css")
+        runtimeTouchedWs.add(f.workspace)
     }
     const changedTokens = new Set<string>()
     for (const p of [...changedRelPaths, ...modules, ...components, ...pages]) {
@@ -1091,14 +1211,19 @@ async function analyzeBlastRadiusInternal(
       }
     }
 
-    const escSet = new Set(escalatedWorkspaces)
-
-    // Pre-index page -> api route dependencies in same workspace
-    const pageToApiRoutes = new Map<number, Set<string>>()
-    const apiRoutesByFileId = new Map<number, string>()
-    for (const rt of allRoutes) {
-      if (rt.kind === "api") apiRoutesByFileId.set(rt.fileId, rt.routePattern)
-    }
+    const escSet = new Set([...escalatedWorkspaces, ...failOpen.e2eEscalatedWorkspaces])
+    const navigate = createE2eNavigator(absRoot, fileById, importTargets)
+    const shell = collectShellImpact(
+      absRoot,
+      [...impactedFileIds].flatMap((id) => fileById.get(id) ?? []),
+      allRoutes,
+      (ws) => expandReverseWorkspaceDeps(new Set([ws]), topology.reverseWorkspaceDeps),
+    )
+    const impactedPageFiles = withNestedPages(
+      new Set([...impactedFileIds, ...shell.pages]),
+      allRoutes,
+    )
+    const nonApiPageFiles = withNestedPages(new Set([...nonApiFileIds, ...shell.pages]), allRoutes)
 
     for (const spec of e2eSpecs) {
       if (!hasAnyRuntimeOrStyleImpact) {
@@ -1130,10 +1255,7 @@ async function analyzeBlastRadiusInternal(
       }
 
       // If fail-open covers this spec's app -> force must-run
-      if (
-        failOpenScope === "global" ||
-        (failOpenScope === "scoped" && escSet.has(spec.workspace))
-      ) {
+      if (failOpenScope === "global" || escSet.has(spec.workspace)) {
         const foVec: E2EFeatureVector = {
           directRouteMatch: 1,
           apiRouteLiveMatch: 0,
@@ -1163,9 +1285,19 @@ async function analyzeBlastRadiusInternal(
       }
 
       // Check direct self-edit of the E2E spec itself
-      const specModifiedItself = changedRelPaths.includes(spec.filePath)
+      const specModifiedItself =
+        changedRelPaths.includes(spec.filePath) || valueReachedFileIds.has(spec.fileId)
 
-      const wsPageRoutes = impactedPageRoutesByWs.get(spec.workspace) ?? new Set<string>()
+      const nav = navigate(spec.fileId)
+      const wsRoutes = allRoutes.filter((rt) => rt.workspace === spec.workspace)
+      const shellServer = shell.server.has(spec.workspace)
+      const shellRender = shellServer || shell.render.has(spec.workspace)
+      // A path no known page or handler serves may still be rendered by code outside the route table.
+      const unresolved =
+        nav.unresolved ||
+        nav.routes.length + spec.visitedRoutes.length === 0 ||
+        nav.routes.some((v) => !wsRoutes.some((rt) => visitedRouteMatches(v, rt.routePattern)))
+      const liveRequests = nav.routes.filter((v) => v.startsWith("/api"))
       const wsApiRoutes = impactedApiRoutesByWs.get(spec.workspace) ?? new Set<string>()
       const matchedRoutes: string[] = []
 
@@ -1177,6 +1309,12 @@ async function analyzeBlastRadiusInternal(
       // Which impacted API routes are mocked by this spec?
       const mockedImpactedApis = new Set<string>()
       for (const apiPat of wsApiRoutes) {
+        // Requests a spec sends itself never pass through its page mocks.
+        if (liveRequests.some((v) => visitedRouteMatches(v, apiPat))) {
+          apiRouteLiveMatch = 1
+          matchedRoutes.push(apiPat)
+          continue
+        }
         const isMocked = spec.mockedApiRoutes.some(
           (m) => matchRoutePattern(apiPat, m) || matchRoutePattern(m, apiPat),
         )
@@ -1194,21 +1332,23 @@ async function analyzeBlastRadiusInternal(
         }
       }
 
-      for (const visited of spec.visitedRoutes) {
-        for (const pageRt of allRoutes) {
-          if (pageRt.workspace !== spec.workspace || pageRt.kind !== "page") continue
-          if (!matchRoutePattern(visited, pageRt.routePattern)) continue
-          if (!wsPageRoutes.has(pageRt.routePattern)) continue
+      if (shellServer && liveRequests.length > 0) apiRouteLiveMatch = 1
+
+      for (const visited of new Set([...spec.visitedRoutes, ...nav.routes, ...nav.mentioned])) {
+        for (const pageRt of wsRoutes) {
+          if (pageRt.kind !== "page") continue
+          if (!visitedRouteMatches(visited, pageRt.routePattern)) continue
+          if (!shellRender && !impactedPageFiles.has(pageRt.fileId)) continue
 
           // Check whether this page was reached via non-API paths or ONLY via a mocked API route
-          const reachedNonApi = nonApiFileIds.has(pageRt.fileId)
+          const reachedNonApi = shellRender || nonApiPageFiles.has(pageRt.fileId)
           if (reachedNonApi) {
             directFrontendRouteHit = 1
             matchedRoutes.push(pageRt.routePattern)
             const d = routeMinDistByWs.get(spec.workspace)?.get(pageRt.routePattern)
             if (d !== undefined && d < bestMinDist) bestMinDist = d
-          } else if (mockedImpactedApis.size === 0) {
-            // Reached via live unmocked API!
+          } else if (mockedImpactedApis.size < wsApiRoutes.size || wsApiRoutes.size === 0) {
+            // At least one of the impacted APIs is not mocked, and it may be the one this page calls
             apiRouteLiveMatch = 1
             matchedRoutes.push(pageRt.routePattern)
             const d = routeMinDistByWs.get(spec.workspace)?.get(pageRt.routePattern)
@@ -1248,7 +1388,7 @@ async function analyzeBlastRadiusInternal(
         minGraphDistance: bestMinDist < Infinity ? +(1 / (1 + bestMinDist)).toFixed(4) : 0,
         impactedPublicSymbolCount: Math.min(1, dirtyValueSeeds.size / 10),
         impactedStoreCount: Math.min(1, (storesByWs.get(spec.workspace) ?? 0) / 4),
-        impactedSharedLayoutOrMiddleware: layoutChangedByWs.get(spec.workspace) ?? 0,
+        impactedSharedLayoutOrMiddleware: shellRender && directFrontendRouteHit ? 1 : 0,
         impactedComponentCount: Math.min(1, (compsByWs.get(spec.workspace) ?? 0) / 8),
         styleOnlyChange,
         tagDomainOverlap: +tagDomainOverlap.toFixed(4),
@@ -1256,20 +1396,21 @@ async function analyzeBlastRadiusInternal(
         historicalCoFailureRate: +coFailRate.toFixed(4),
       }
 
-      e2eResults.push(
-        scorer.scoreSpec(
-          spec.filePath,
-          spec.workspace,
-          features,
-          [...new Set(matchedRoutes)],
-          mustRunThresh,
-          highThresh,
-        ),
+      const scored = scorer.scoreSpec(
+        spec.filePath,
+        spec.workspace,
+        features,
+        [...new Set(matchedRoutes)],
+        mustRunThresh,
+        highThresh,
       )
+      if (unresolved && (shellRender || runtimeTouchedWs.has(spec.workspace))) {
+        scored.probability = 1
+        scored.tier = "must-run"
+        if (scored.matchedRoutes.length === 0) scored.matchedRoutes.push("(unresolved)")
+      }
+      e2eResults.push(scored)
     }
-
-    void pageToApiRoutes
-    void apiRoutesByFileId
 
     for (const r of e2eResults) {
       if (contentForcedE2e.has(r.specPath)) {

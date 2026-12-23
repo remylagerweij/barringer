@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs"
 import path from "node:path"
 import { parseSync } from "oxc-parser"
+import { classificationKey } from "../config.js"
 import { globToRegexBody } from "../parser/content-refs.js"
 import type {
   AutoImportEntry,
@@ -35,6 +36,8 @@ export interface RepoTopology {
   e2eServedWorkspaces: Array<{ testDir: string; workspace: string }>
   /** Playwright `testMatch` patterns (regex sources) per dir, for specs not named `*.spec`/`*.test`. */
   e2eTestMatch: E2eTestMatch[]
+  /** The config the files were classified with; absent on a topology restored from the graph. */
+  classification?: string
 }
 
 const SOURCE_EXTS = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"])
@@ -956,5 +959,6 @@ export function discoverTopology(repoRoot: string, config: BlastRadiusConfig): R
     e2eTestDirs,
     e2eServedWorkspaces,
     e2eTestMatch,
+    classification: classificationKey(config),
   }
 }

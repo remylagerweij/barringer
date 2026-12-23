@@ -29,6 +29,11 @@ const MODULE_SOURCE_NODES = new Set([
 const REPO_PATH_LITERAL =
   /^(?:\.{1,2}\/|(?:apps|packages|src|app|server|public|shared|content|assets|test|tests|fixtures|scripts|supabase|db|prisma)\/)/
 
+/** Marks a path that resolves from the reading file alone: `new URL(x, import.meta.url)`. */
+const FILE_URL = "file-url:"
+/** Marks a path joined onto a directory only known at run time. */
+const UNDER_UNKNOWN = "under:"
+
 function isTestKind(kind: FileKind): boolean {
   return kind === "test_unit" || kind === "test_component" || kind === "test_e2e"
 }
@@ -49,6 +54,18 @@ function stringValue(node: Record<string, unknown> | undefined): string | null {
   return null
 }
 
+function isFileUrl(node: Record<string, unknown>): boolean {
+  if (node.type !== "NewExpression") return false
+  const callee = node.callee as Record<string, unknown> | undefined
+  const base = (node.arguments as Array<Record<string, unknown>>)?.[1]
+  return (
+    callee?.type === "Identifier" &&
+    callee.name === "URL" &&
+    base?.type === "MemberExpression" &&
+    (base.object as Record<string, unknown>)?.type === "MetaProperty"
+  )
+}
+
 function collectStrings(node: unknown, out: string[]): void {
   if (!node || typeof node !== "object") return
   if (Array.isArray(node)) {
@@ -56,6 +73,8 @@ function collectStrings(node: unknown, out: string[]): void {
     return
   }
   const obj = node as Record<string, unknown>
+  // Collected on its own, because its base is this file rather than the working directory.
+  if (isFileUrl(obj)) return
   const s = stringValue(obj)
   if (s !== null) {
     out.push(s)
@@ -98,6 +117,7 @@ export function collectContentRefs(program: unknown, kind: FileKind): string[] {
   const refs = new Set<string>()
   const testFile = isTestKind(kind)
 
+  const fileUrlPaths = new Set<unknown>()
   const visit = (node: unknown): void => {
     if (!node || typeof node !== "object") return
     if (Array.isArray(node)) {
@@ -119,7 +139,13 @@ export function collectContentRefs(program: unknown, kind: FileKind): string[] {
           const parts = args
             .map((a) => stringValue(a as Record<string, unknown>))
             .filter((s): s is string => s !== null)
-          if (parts.length > 0) refs.add(parts.join("/"))
+          if (parts.length > 0) {
+            const joined = parts.join("/")
+            refs.add(joined)
+            const onto = args[0] as Record<string, unknown> | undefined
+            if (onto && stringValue(onto) === null && /^[\w@-][^/]*\/[^/]/.test(joined))
+              refs.add(`${UNDER_UNKNOWN}${joined}`)
+          }
         } else if (name && FS_CALLEES.has(name)) {
           const lits: string[] = []
           collectStrings(args, lits)
@@ -133,11 +159,12 @@ export function collectContentRefs(program: unknown, kind: FileKind): string[] {
       const args = (obj.arguments as unknown[]) ?? []
       if (callee?.type === "Identifier" && callee.name === "URL" && args.length >= 2) {
         const s = stringValue(args[0] as Record<string, unknown>)
-        if (s) refs.add(s)
+        if (s) refs.add(isFileUrl(obj) && !s.startsWith("/") ? `${FILE_URL}${s}` : s)
       }
     }
 
-    if (testFile) {
+    if (isFileUrl(obj)) fileUrlPaths.add((obj.arguments as unknown[])[0])
+    if (testFile && !fileUrlPaths.has(obj)) {
       const s = obj.type === "Literal" || obj.type === "TemplateLiteral" ? stringValue(obj) : null
       if (s && REPO_PATH_LITERAL.test(s) && !/\s/.test(s)) refs.add(s)
     }
@@ -154,6 +181,15 @@ export function collectContentRefs(program: unknown, kind: FileKind): string[] {
 
   visit(program)
   return [...refs].filter((r) => r.length > 1 && !r.startsWith("http") && !r.startsWith("node:"))
+}
+
+/** Whether a collected literal is `new URL(x, import.meta.url)` pointing at the repo root. */
+export function isRepoRootUrl(literal: string, fileRelPath: string): boolean {
+  if (!literal.startsWith(FILE_URL)) return false
+  const target = path.posix.normalize(
+    `${path.posix.dirname(fileRelPath)}/${literal.slice(FILE_URL.length)}`,
+  )
+  return target === "." || target === "./"
 }
 
 function escapeRe(s: string): string {
@@ -206,6 +242,16 @@ export function contentRefPatterns(
   workspaceRoot: string,
   testFile = false,
 ): string[] {
+  if (literal.startsWith(UNDER_UNKNOWN)) {
+    const suffix = path.posix.normalize(literal.slice(UNDER_UNKNOWN.length)).replace(/\/+$/, "")
+    const scope = workspaceRoot === "." ? "" : `${globToRegexBody(workspaceRoot)}/`
+    const isFile = /\.[A-Za-z0-9]+$/.test(path.posix.basename(suffix))
+    return suffix.includes("/")
+      ? [`^${scope}(?:.*/)?${globToRegexBody(suffix)}${isFile ? "$" : "(?:/.*)?$"}`]
+      : []
+  }
+  const fromFileOnly = literal.startsWith(FILE_URL)
+  if (fromFileOnly) literal = literal.slice(FILE_URL.length)
   const cleaned = literal.split("?")[0]!.replace(/^\/+/, "")
   if (!cleaned) return []
   // A test handed its workspace or repo root (a snapshot of every package's API, a scan of all
@@ -218,12 +264,12 @@ export function contentRefPatterns(
     if (scope === workspaceRoot) return [`^${globToRegexBody(scope)}/.*$`]
     return []
   }
-  if (cleaned === "." || cleaned === "..") return []
-  const bases = new Set<string>([
-    path.posix.dirname(fileRelPath),
-    workspaceRoot === "." ? "" : workspaceRoot,
-    "",
-  ])
+  if (!fromFileOnly && (cleaned === "." || cleaned === "..")) return []
+  const bases = new Set<string>(
+    fromFileOnly
+      ? [path.posix.dirname(fileRelPath)]
+      : [path.posix.dirname(fileRelPath), workspaceRoot === "." ? "" : workspaceRoot, ""],
+  )
   const out = new Set<string>()
   for (const base of bases) {
     const joined = path.posix.normalize(base ? `${base}/${cleaned}` : cleaned).replace(/\/+$/, "")
