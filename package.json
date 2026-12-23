@@ -47,7 +47,7 @@
     "@changesets/cli": "^3.2.0",
     "@types/node": "^24.0.0",
     "@vitest/coverage-v8": "5.1.2",
-    "@vue/compiler-sfc": "^3.5.47",
+    "@vue/compiler-sfc": "^3.5.48",
     "barringer": "workspace:*",
     "oxc-parser": "^0.163.0",
     "oxc-resolver": "^11.25.0",
