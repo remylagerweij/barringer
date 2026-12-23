@@ -1,6 +1,6 @@
 {
   "name": "barringer",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Sub-second, symbol-level blast-radius analysis, continuous SQLite+CSR dependency graph, and hybrid GBDT E2E prioritization for Node.js, Vue.js, and Nuxt monorepos.",
   "keywords": [
     "barringer",
