@@ -76,7 +76,7 @@
   },
   "dependencies": {
     "@vue/compiler-sfc": "^3.5.47",
-    "oxc-parser": "^0.163.0",
+    "oxc-parser": "^0.164.0",
     "oxc-resolver": "^11.25.0"
   },
   "devDependencies": {
