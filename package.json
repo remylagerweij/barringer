@@ -50,7 +50,7 @@
     "@vue/compiler-sfc": "^3.5.47",
     "barringer": "workspace:*",
     "oxc-parser": "^0.163.0",
-    "oxc-resolver": "^11.25.0",
+    "oxc-resolver": "^11.25.1",
     "prettier": "^3.10.3",
     "publint": "^0.3.25",
     "tsx": "^4.19.3",
